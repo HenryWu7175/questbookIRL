@@ -2,173 +2,143 @@ package irlquestbook.view;
 
 import irlquestbook.model.*;
 
-import java.util.function.Consumer;
-import java.util.HashMap;
-import java.util.Map;
-
+import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Pane;
 import javafx.scene.shape.Line;
 
-public class PageView extends Pane {
-    private Page page;
-    private Label tooltip;
-    private final Map<Quest, QuestView> quests = new HashMap<>();
-    private final Map<Connection, Line> connections = new HashMap<>();
+import java.util.*;
+import java.util.function.Consumer;
 
-    private record Connection(Quest source, Quest dest) {
-    }
+/** Projects a page onto a canvas. The model owns edges and the view owns selection highlights. */
+final class PageView extends Pane {
+    private record Edge(Quest source, Quest dest) {}
 
-    private QuestBook qb;
-    private Quest pendingSource = null;
-    private final Consumer<Quest> onQuestClick;
+    private final Page page;
+    private final QuestBook book;
+    private final Consumer<Quest> open;
+    private final Label tooltip = new Label();
+    private final Map<Quest, QuestView> nodes = new HashMap<>();
+    private final Map<Edge, Line> lines = new HashMap<>();
+    private final Map<Quest, ListChangeListener<Quest>> edgeListeners = new HashMap<>();
+    private Quest pending;
+    private final ChangeListener<Tool> toolListener = (obs, old, value) -> cancelConnection();
+    private final ListChangeListener<Quest> changes =
+            change -> {
+                while (change.next()) {
+                    change.getRemoved().forEach(this::removeNode);
+                    change.getAddedSubList().forEach(this::addNode);
+                }
+            };
 
-    public PageView(Page page, QuestBook qb, Consumer<Quest> onQuestClick) {
+    PageView(Page page, QuestBook book, Consumer<Quest> open) {
         this.page = page;
-        this.qb = qb;
-
-        this.onQuestClick = quest -> {
-            switch (qb.getTool()) {
-                case NORMAL -> onQuestClick.accept(quest);
-                case CREATE -> {
-                }
-                case DELETE -> {
-                    page.handleQuestDelete(quest);
-                }
-                case CONNECT -> {
-                    handleConnect(quest);
-                }
-            }
-        };
-
-        // setup tooltip
-        this.tooltip = new Label();
-        this.tooltip.getStyleClass().add("quest-tooltip");
-        this.tooltip.setMouseTransparent(true);
-        this.tooltip.setVisible(false);
-        this.getChildren().add(this.tooltip);
-
-        // styling
-        this.getStyleClass().add("page");
-
-        this.setOnMouseClicked(e -> {
-            if (qb.getTool() == Tool.CREATE && e.getTarget() == this) {
-                page.handleQuestCreate(e.getX(), e.getY());
-            }
-        });
-
-        // create views for each quest
-        page.getQuests().forEach(this::addQuestView);
-
-        // add listener for quests
-        page.getQuests().addListener((ListChangeListener<Quest>) change -> {
-            while (change.next()) {
-                change.getRemoved().forEach(this::removeQuestView);
-                change.getAddedSubList().forEach(this::addQuestView);
-            }
-        });
-
-        // link up questviews
-        page.getQuests().forEach(dest -> dest.getPrereqs().forEach(src -> addConnection(src, dest)));
+        this.book = book;
+        this.open = open;
+        getStyleClass().add("page");
+        tooltip.getStyleClass().add("quest-tooltip");
+        tooltip.setMouseTransparent(true);
+        tooltip.setVisible(false);
+        getChildren().add(tooltip);
+        setOnMouseClicked(
+                e -> {
+                    if (book.getEditMode()
+                            && book.getTool() == Tool.CREATE
+                            && e.getTarget() == this) {
+                        page.createQuest(
+                                QuestView.bound(e.getX(), getWidth()),
+                                QuestView.bound(e.getY(), getHeight()));
+                    }
+                });
+        // All endpoints must exist before drawing the first edge of a restored graph.
+        page.getQuests().forEach(this::addNode);
+        page.getQuests()
+                .forEach(dest -> dest.getPrereqs().forEach(source -> connect(source, dest)));
+        page.getQuests().addListener(changes);
+        book.toolProperty().addListener(toolListener);
     }
 
-    private void addQuestView(Quest q) {
-        // create Questview
-        QuestView view = new QuestView(q, this.tooltip, this.onQuestClick);
-
-        // add it to the hashmap
-        quests.put(q, view);
-
-        // add it to pane
-        this.getChildren().add(view);
-
-        // add listener for connections
-        q.getPrereqs().addListener((ListChangeListener<Quest>) change -> {
-            while (change.next()) {
-                change.getRemoved().forEach(removed -> removeConnection(removed, q));
-                change.getAddedSubList().forEach(added -> addConnection(added, q));
-            }
-        });
+    /** Ignore extractor updates caused by state changes. Only structural changes affect lines. */
+    private void addNode(Quest q) {
+        QuestView node = new QuestView(q, book, tooltip, () -> click(q));
+        nodes.put(q, node);
+        getChildren().add(node);
+        ListChangeListener<Quest> listener =
+                change -> {
+                    while (change.next()) {
+                        if (change.wasUpdated() || change.wasPermutated()) continue;
+                        change.getRemoved()
+                                .forEach(
+                                        source ->
+                                                getChildren()
+                                                        .remove(lines.remove(new Edge(source, q))));
+                        change.getAddedSubList().forEach(source -> connect(source, q));
+                    }
+                };
+        edgeListeners.put(q, listener);
+        q.getPrereqs().addListener(listener);
     }
 
-    private void removeQuestView(Quest q) {
-        QuestView view = quests.remove(q);
-        this.getChildren().remove(view);
-
-        connections.entrySet().removeIf(entry -> {
-            Connection c = entry.getKey();
-            if (c.source() == q || c.dest() == q) {
-                this.getChildren().remove(entry.getValue());
-                return true;
-            }
-
-            return false;
-        });
+    private void removeNode(Quest q) {
+        if (pending == q) cancelConnection();
+        q.getPrereqs().removeListener(edgeListeners.remove(q));
+        QuestView node = nodes.remove(q);
+        node.dispose();
+        getChildren().remove(node);
+        tooltip.setVisible(false);
     }
 
-    private void addConnection(Quest source, Quest dest) {
-        if (!quests.containsKey(source) || !quests.containsKey(dest)) {
-            System.out.println("=== addConnection FAILED ===");
-            System.out.println("  source: name='" + source.getName() + "' id=" + System.identityHashCode(source)
-                    + " inMap=" + quests.containsKey(source));
-            System.out.println("  dest:   name='" + dest.getName() + "' id=" + System.identityHashCode(dest) + " inMap="
-                    + quests.containsKey(dest));
-            System.out.println("  page.getQuests() size=" + page.getQuests().size());
-            page.getQuests().forEach(q -> System.out.println("    page quest: name='" + q.getName() + "' id="
-                    + System.identityHashCode(q) + " inMap=" + quests.containsKey(q)));
-            System.out.println("  quests map size=" + quests.size());
-            quests.keySet().forEach(q -> System.out
-                    .println("    map key:    name='" + q.getName() + "' id=" + System.identityHashCode(q)));
-            return;
-        }
-        Line line = drawConnection(source, dest);
-        this.getChildren().add(line);
-        line.toBack();
-        connections.put(new Connection(source, dest), line);
-    }
-
-    private void removeConnection(Quest source, Quest dest) {
-        Line line = connections.remove(new Connection(source, dest));
-        this.getChildren().remove(line);
-    }
-
-    private Line drawConnection(Quest source, Quest dest) {
-        // lookup both questviews
-        QuestView sV = this.quests.get(source);
-        QuestView dV = this.quests.get(dest);
-
-        // construct line from source to dest
+    /** Keep endpoints centered when the user drags either quest. */
+    private void connect(Quest source, Quest dest) {
+        QuestView from = nodes.get(source), to = nodes.get(dest);
         Line line = new Line();
         line.setStrokeWidth(3);
-
-        // link the line to the actual coords of the views
-        line.startXProperty().bind(sV.layoutXProperty().add(15));
-        line.startYProperty().bind(sV.layoutYProperty().add(15));
-        line.endXProperty().bind(dV.layoutXProperty().add(15));
-        line.endYProperty().bind(dV.layoutYProperty().add(15));
-
-        line.setOnMouseClicked(e -> {
-            if (qb.getTool() == Tool.DELETE) {
-                dest.getPrereqs().remove(source);
-            }
-        });
-
-        return line;
+        line.startXProperty().bind(from.layoutXProperty().add(from.widthProperty().divide(2)));
+        line.startYProperty().bind(from.layoutYProperty().add(from.heightProperty().divide(2)));
+        line.endXProperty().bind(to.layoutXProperty().add(to.widthProperty().divide(2)));
+        line.endYProperty().bind(to.layoutYProperty().add(to.heightProperty().divide(2)));
+        line.setOnMouseClicked(
+                e -> {
+                    if (book.getTool() == Tool.DELETE) page.disconnect(source, dest);
+                });
+        lines.put(new Edge(source, dest), line);
+        getChildren().add(0, line);
     }
 
-    private void handleConnect(Quest clicked) {
-        if (pendingSource == null) {
-            pendingSource = clicked;
-            quests.get(clicked).getStyleClass().add("connect-pending");
-        } else {
-            page.handleQuestConnect(pendingSource, clicked);
-            quests.get(pendingSource).getStyleClass().remove("connect-pending");
-            pendingSource = null;
+    private void click(Quest q) {
+        switch (book.getTool()) {
+            case NORMAL -> open.accept(q);
+            case CREATE -> {} // Empty canvas clicks create nodes.
+            case DELETE -> page.removeQuest(q);
+            case CONNECT -> {
+                if (pending == null) {
+                    pending = q;
+                    nodes.get(q).getStyleClass().add("connect-pending");
+                } else {
+                    page.connect(pending, q);
+                    cancelConnection();
+                }
+            }
         }
     }
 
-    public Page getPage() {
-        return this.page;
+    /** Clear both the selection and its visual marker before a page or tool change. */
+    void cancelConnection() {
+        if (pending != null) {
+            nodes.get(pending).getStyleClass().remove("connect-pending");
+            pending = null;
+        }
+    }
+
+    /**
+     * The shared tool property outlives removed pages, so detach its strong listener explicitly.
+     */
+    void dispose() {
+        book.toolProperty().removeListener(toolListener);
+        page.getQuests().removeListener(changes);
+        List.copyOf(nodes.keySet()).forEach(this::removeNode);
+        getChildren().clear();
+        lines.clear();
     }
 }

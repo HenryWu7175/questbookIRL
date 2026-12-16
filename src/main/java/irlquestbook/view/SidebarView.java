@@ -1,123 +1,103 @@
 package irlquestbook.view;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.function.Consumer;
-import irlquestbook.model.Page;
-import irlquestbook.model.QuestBook;
+import irlquestbook.model.*;
+
+import javafx.collections.ListChangeListener;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
 
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
-import javafx.scene.control.Button;
-import javafx.scene.layout.VBox;
+import java.util.*;
+import java.util.function.Consumer;
 
-public class SidebarView extends VBox {
+/** Keeps page rows in model order, separate from the add button and profile summary. */
+final class SidebarView extends VBox {
+    private final QuestBook book;
+    private final Consumer<Page> show;
+    private final VBox rows = new VBox();
+    private final Map<Page, Button> buttons = new HashMap<>();
+    private Page selected;
 
-    private final Map<Page, Button> pageButtons = new HashMap<>();
-    private final Consumer<Page> onPageClick;
-    private final QuestBook qb;
-
-    public SidebarView(QuestBook qb, Consumer<Page> onPageClick) {
-        // store consumer
-        this.qb = qb;
-        this.onPageClick = onPageClick;
-
-        // style the bar
-        this.getStyleClass().add("sidebar");
-
-        // 1. Add existing pages
-        for (Page page : qb.getPages()) {
-            addPageButton(page);
-        }
-
-        // 2. Setup the "Add Page" button
-        Button addPageBtn = new Button("+ Add Page");
-        addPageBtn.setMaxWidth(Double.MAX_VALUE);
-        addPageBtn.getStyleClass().addAll("page-btn", "clickable");
-
-        addPageBtn.visibleProperty().bind(qb.editModeProperty());
-        addPageBtn.managedProperty().bind(qb.editModeProperty());
-
-        addPageBtn.setOnAction(e -> {
-            Page newPage = new Page(new ArrayList<>(), "New Page");
-            qb.addPage(newPage);
-            addPageButton(newPage);
-            select(newPage);
-        });
-
-        this.getChildren().add(addPageBtn);
-
-        if (!qb.getPages().isEmpty()) {
-            select(qb.getPages().get(0));
-        }
+    SidebarView(QuestBook book, Consumer<Page> show) {
+        this.book = book;
+        this.show = show;
+        getStyleClass().add("sidebar");
+        Button add = new Button("+ Add Page");
+        add.setMaxWidth(Double.MAX_VALUE);
+        add.getStyleClass().addAll("page-btn", "clickable");
+        add.visibleProperty().bind(book.editModeProperty());
+        add.managedProperty().bind(add.visibleProperty());
+        add.setOnAction(e -> book.addPage());
+        Label xp = new Label();
+        xp.textProperty().bind(book.getProfile().totalXPProperty().asString("%d XP"));
+        ScrollPane scroll = new ScrollPane(rows);
+        scroll.setFitToWidth(true);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        getChildren().addAll(scroll, add, xp);
+        book.getPages().forEach(this::append);
+        if (!buttons.isEmpty()) select(book.getPages().getFirst());
+        book.getPages()
+                .addListener(
+                        (ListChangeListener<Page>)
+                                change -> {
+                                    while (change.next()) {
+                                        for (Page removed : change.getRemoved()) {
+                                            rows.getChildren().remove(change.getFrom());
+                                            buttons.remove(removed);
+                                            if (selected == removed)
+                                                select(
+                                                        book.getPages().isEmpty()
+                                                                ? null
+                                                                : book.getPages().getFirst());
+                                        }
+                                        for (Page page : change.getAddedSubList()) {
+                                            append(page);
+                                            select(page);
+                                        }
+                                    }
+                                });
     }
 
-    private void addPageButton(Page page) {
-        // 1. Create the HBox container for the row
-        javafx.scene.layout.HBox row = new javafx.scene.layout.HBox(5); // 5px spacing
-        row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        row.getStyleClass().add("sidebar-row");
-
-        // 2. The Page Button (Main click area)
-        Button btn = new Button(page.getName().get());
-
-        btn.textProperty().bindBidirectional(page.getName());
-        btn.setOnAction(e -> select(page));
-        btn.setMaxWidth(Double.MAX_VALUE);
-        btn.getStyleClass().addAll("page-btn", "clickable");
-        javafx.scene.layout.HBox.setHgrow(btn, javafx.scene.layout.Priority.ALWAYS);
-        btn.visibleProperty().bind(qb.editModeProperty().not());
-        btn.managedProperty().bind(qb.editModeProperty().not());
-
-        javafx.scene.control.TextField nameField = new javafx.scene.control.TextField();
-        nameField.textProperty().bindBidirectional(page.getName());
-        nameField.getStyleClass().add("text-field");
-        nameField.setOnAction(e -> qb.setEditMode(false));
-        javafx.scene.layout.HBox.setHgrow(nameField, javafx.scene.layout.Priority.ALWAYS);
-
-        // Show field only when editing
-        nameField.visibleProperty().bind(qb.editModeProperty());
-        nameField.managedProperty().bind(qb.editModeProperty());
-
-        // 3. The Delete Icon (Button with Trash Icon)
-        Button deleteBtn = new Button();
-        FontIcon trashIcon = new FontIcon(Feather.TRASH_2);
-        deleteBtn.setGraphic(trashIcon);
-        trashIcon.setIconSize(16);
-        deleteBtn.getStyleClass().addAll("close-btn", "clickable");
-
-        // Only show delete icons when in edit mode
-        deleteBtn.visibleProperty().bind(qb.editModeProperty());
-        deleteBtn.managedProperty().bind(qb.editModeProperty());
-
-        deleteBtn.setOnAction(e -> {
-            qb.removePage(page);
-            this.getChildren().remove(row); // Remove the whole HBox
-            pageButtons.remove(page);
-
-            if (!qb.getPages().isEmpty()) {
-                select(qb.getPages().get(0));
-            } else {
-                onPageClick.accept(null);
-            }
-        });
-
-        // 4. Assemble and Add to UI
-        row.getChildren().addAll(btn, nameField, deleteBtn);
-        pageButtons.put(page, btn); // Map the page to the button for selection styling
-
-        // Insert before the "+ Add Page" button
-        int index = Math.max(0, this.getChildren().size() - 1);
-        this.getChildren().add(index, row);
+    private void append(Page page) {
+        Button button = new Button();
+        button.textProperty().bind(page.nameProperty());
+        button.setOnAction(e -> select(page));
+        button.setMaxWidth(Double.MAX_VALUE);
+        button.getStyleClass().addAll("page-btn", "clickable");
+        HBox.setHgrow(button, Priority.ALWAYS);
+        TextField name = new TextField();
+        name.textProperty().bindBidirectional(page.nameProperty());
+        name.setOnAction(e -> book.setEditMode(false));
+        name.setOnMouseClicked(e -> select(page));
+        HBox.setHgrow(name, Priority.ALWAYS);
+        Button delete = new Button("", new FontIcon(Feather.TRASH_2));
+        delete.setAccessibleText("Delete page");
+        delete.getStyleClass().addAll("close-btn", "clickable");
+        delete.setOnAction(
+                e -> {
+                    Alert confirm =
+                            new Alert(
+                                    Alert.AlertType.CONFIRMATION,
+                                    "Delete " + page.getName() + " and all its quests?");
+                    if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK)
+                        book.removePage(page);
+                });
+        button.visibleProperty().bind(book.editModeProperty().not());
+        button.managedProperty().bind(button.visibleProperty());
+        name.visibleProperty().bind(book.editModeProperty());
+        name.managedProperty().bind(name.visibleProperty());
+        delete.visibleProperty().bind(book.editModeProperty());
+        delete.managedProperty().bind(delete.visibleProperty());
+        rows.getChildren().add(new HBox(5, button, name, delete));
+        buttons.put(page, button);
     }
 
     private void select(Page page) {
-        pageButtons.values().forEach(b -> b.getStyleClass().remove("selected"));
-        if (page != null && pageButtons.containsKey(page)) {
-            pageButtons.get(page).getStyleClass().add("selected");
-        }
-        onPageClick.accept(page);
+        if (buttons.containsKey(selected)) buttons.get(selected).getStyleClass().remove("selected");
+        selected = page;
+        if (page != null) buttons.get(page).getStyleClass().add("selected");
+        show.accept(page);
     }
 }

@@ -1,28 +1,97 @@
 package irlquestbook.model;
 
-import java.util.List;
-import javafx.beans.property.BooleanProperty;
-import javafx.beans.property.ObjectProperty;
-import javafx.beans.property.SimpleBooleanProperty;
-import javafx.beans.property.SimpleObjectProperty;
-import javafx.collections.FXCollections;
+import javafx.beans.property.*;
+import javafx.collections.*;
 
-public class QuestBook {
-    
-    private final List<Page> pages; 
-    private final BooleanProperty editMode = new SimpleBooleanProperty(false);
+import java.util.*;
+
+/** Ordered pages and profile shared by the views. Tool selection is session-only. */
+public final class QuestBook {
+    private final ObservableList<Page> pages = FXCollections.observableArrayList();
+    private final ObservableList<Page> view = FXCollections.unmodifiableObservableList(pages);
+    private final BooleanProperty editMode = new SimpleBooleanProperty();
     private final ObjectProperty<Tool> tool = new SimpleObjectProperty<>(Tool.NORMAL);
+    private final UserProfile profile;
 
     public QuestBook() {
-        this.pages = FXCollections.observableArrayList();
+        this(new UserProfile("Player", 0));
     }
 
-    public QuestBook(List<Page> pages) {
-        this.pages = pages;
+    /** New users and unsaved demo sessions start with the same interactive walkthrough. */
+    public static QuestBook starterBook() {
+        QuestBook book = new QuestBook();
+        book.addStarterQuestline();
+        return book;
+    }
+
+    /**
+     * Reuse the original blank default page during migration. Never mix examples into user work.
+     */
+    public void addStarterQuestline() {
+        Page page =
+                pages.stream()
+                        .filter(
+                                p ->
+                                        p.getName().equalsIgnoreCase("My Quests")
+                                                || p.getName().equalsIgnoreCase("myquests"))
+                        .findFirst()
+                        .orElseGet(this::addPage);
+        if (!page.getQuests().isEmpty()) return;
+        page.setName("myquests");
+
+        Quest start = page.createQuest(80, 135);
+        start.nameProperty().set("1. Pick a goal");
+        start.descriptionProperty()
+                .set(
+                        "Choose one thing you want to get done today. Click Complete quest. This"
+                            + " square turns green and the next one unlocks.");
+
+        Quest prepare = page.createQuest(210, 205);
+        prepare.nameProperty().set("2. Get ready");
+        prepare.descriptionProperty()
+                .set(
+                        "Check both tasks. Light blue means a reward is waiting. Claim your XP here"
+                            + " and watch the total in the sidebar.");
+        prepare.addSubtask(new Subtask("Gather what you need"));
+        prepare.addSubtask(new Subtask("Set a five-minute timer"));
+        prepare.addReward(new XP("Preparation bonus (10 XP)", 10, false));
+
+        Quest focus = page.createQuest(340, 275);
+        focus.nameProperty().set("3. Work for five minutes");
+        focus.descriptionProperty()
+                .set(
+                        "Work toward your goal until the timer rings. Complete the quest, then"
+                            + " claim each reward separately or use Claim all rewards.");
+        focus.addReward(new Reward("Take a short break"));
+        focus.addReward(new XP("Focus bonus (25 XP)", 25, false));
+
+        Quest create = page.createQuest(470, 345);
+        create.nameProperty().set("4. Add your own quest");
+        create.descriptionProperty()
+                .set(
+                        "Close this panel. Click the pencil, choose + and click empty space. Use"
+                            + " the pointer to name your quest. Choose Connect and click this"
+                            + " square, then yours. Leave edit mode and complete this quest to"
+                            + " unlock yours.");
+        page.connect(start, prepare);
+        page.connect(prepare, focus);
+        page.connect(focus, create);
+    }
+
+    public QuestBook(UserProfile profile) {
+        this.profile = Objects.requireNonNull(profile);
+        editMode.addListener(
+                (obs, old, editing) -> {
+                    if (!editing) setTool(Tool.NORMAL);
+                });
+    }
+
+    public UserProfile getProfile() {
+        return profile;
     }
 
     public BooleanProperty editModeProperty() {
-        return this.editMode;
+        return editMode;
     }
 
     public ObjectProperty<Tool> toolProperty() {
@@ -30,35 +99,33 @@ public class QuestBook {
     }
 
     public boolean getEditMode() {
-        return this.editMode.get();
+        return editMode.get();
+    }
+
+    public void setEditMode(boolean value) {
+        editMode.set(value);
     }
 
     public Tool getTool() {
         return tool.get();
     }
 
-    public List<Page> getPages() {
-        return this.pages;
+    public void setTool(Tool value) {
+        tool.set(value);
     }
 
-    public int getPageCount() {
-        return this.pages.size();
+    /** Live, read-only order shared by the sidebar and persistence mapper. */
+    public ObservableList<Page> getPages() {
+        return view;
     }
 
-    public void setEditMode(boolean value) {
-        this.editMode.set(value);
-    }
-
-    public void setTool(Tool tool) {
-        this.tool.set(tool);
-    }
-
-    public void addPage(Page page) {
-        this.pages.add(page);
+    public Page addPage() {
+        Page page = new Page();
+        pages.add(page);
+        return page;
     }
 
     public void removePage(Page page) {
-        this.pages.remove(page);
+        pages.remove(page);
     }
-
 }

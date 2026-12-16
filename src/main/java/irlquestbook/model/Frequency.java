@@ -1,5 +1,6 @@
 package irlquestbook.model;
 
+/** Recurrence choices reserved for reminders. The display name is suitable for a selector. */
 public enum Frequency {
     NONE("None"),
     ONCE("Once"),

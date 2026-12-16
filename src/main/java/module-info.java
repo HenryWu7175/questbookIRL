@@ -1,14 +1,14 @@
+/** JavaFX desktop application. Gson needs reflection only on persistence records. */
 module irlquestbook {
-    requires transitive javafx.controls;
-    requires transitive javafx.graphics;
-    requires transitive javafx.base;
+    requires javafx.controls;
     requires com.google.gson;
     requires org.kordamp.ikonli.core;
     requires org.kordamp.ikonli.javafx;
     requires org.kordamp.ikonli.feather;
 
-    exports irlquestbook;
-    exports irlquestbook.model;
-    exports irlquestbook.view;
-    exports irlquestbook.service;
+    exports irlquestbook to
+            javafx.graphics;
+
+    opens irlquestbook.service to
+            com.google.gson;
 }

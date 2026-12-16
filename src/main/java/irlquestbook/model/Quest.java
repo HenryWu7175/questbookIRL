@@ -1,163 +1,161 @@
 package irlquestbook.model;
 
 import javafx.beans.Observable;
-import javafx.beans.binding.Bindings;
-import javafx.beans.binding.ObjectBinding;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.beans.property.StringProperty;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.beans.property.DoubleProperty;
-import javafx.beans.property.SimpleDoubleProperty;
+import javafx.beans.binding.*;
+import javafx.beans.property.*;
+import javafx.collections.*;
 
-// TODO: repeat quests
-public class Quest {
-    private int id;
-    private final StringProperty name = new SimpleStringProperty("");
-    private final StringProperty description = new SimpleStringProperty("");
-    private final DoubleProperty mapX = new SimpleDoubleProperty(0);
-    private final DoubleProperty mapY = new SimpleDoubleProperty(0);
+import java.util.*;
 
-    private final ObservableList<Quest> prereqs = FXCollections
-            .observableArrayList((Quest q) -> new Observable[] { q.stateProperty() });
-    private final ObservableList<Subtask> subtasks = FXCollections
-            .observableArrayList((Subtask s) -> new Observable[] { s.completedProperty() });
-    private final ObservableList<Reward> rewards = FXCollections
-            .observableArrayList((Reward r) -> new Observable[] { r.claimedProperty() });
+/**
+ * A task on a page. Progress is derived from live dependencies and is never serialized as a state
+ * enum.
+ */
+public final class Quest {
+    private final UUID id;
+    private final StringProperty name = new SimpleStringProperty(),
+            description = new SimpleStringProperty();
+    private final DoubleProperty x = new SimpleDoubleProperty(), y = new SimpleDoubleProperty();
+    private final BooleanProperty manual = new SimpleBooleanProperty();
+    private final ObservableList<Quest> prerequisites =
+            FXCollections.observableArrayList(q -> new Observable[] {q.stateProperty()});
+    private final ObservableList<Subtask> tasks =
+            FXCollections.observableArrayList(t -> new Observable[] {t.completedProperty()});
+    private final ObservableList<Reward> rewards =
+            FXCollections.observableArrayList(r -> new Observable[] {r.claimedProperty()});
+    private final ObservableList<Quest> prerequisiteView =
+            FXCollections.unmodifiableObservableList(prerequisites);
+    private final ObservableList<Subtask> taskView =
+            FXCollections.unmodifiableObservableList(tasks);
+    private final ObservableList<Reward> rewardView =
+            FXCollections.unmodifiableObservableList(rewards);
+    private final ObjectBinding<QuestState> state =
+            Bindings.createObjectBinding(
+                    this::calculateState, prerequisites, tasks, rewards, manual);
 
-    private final ObjectBinding<QuestState> state;
-
-    // constructor to initialize the quest object
-    public Quest(String name, String description, double x, double y) {
-        this.id = 0; // we can set id when we have a database with auto-increment
-        this.name.set(name);
-        this.description.set(description);
-        this.mapX.set(x);
-        this.mapY.set(y);
-
-        // bind quest state to dependent properties
-        state = Bindings.<QuestState>createObjectBinding(() -> {
-            // calculate states based on respective factors
-            boolean unlocked = prereqs.stream().allMatch(q -> {
-                QuestState s = q.stateProperty().get();
-                return s == QuestState.COMPLETED || s == QuestState.CLAIMED;
-            });
-            boolean completed = subtasks.stream().allMatch(Subtask::getCompleted);
-            boolean claimed = rewards.stream().allMatch(Reward::getClaimed);
-
-            // if locked, its locked
-            if (!unlocked)
-                return QuestState.LOCKED;
-
-            // if unlocked, check if uncompleted
-            if (!completed)
-                return QuestState.AVAILABLE;
-
-            // if completed, check if unclaimed
-            if (!claimed)
-                return QuestState.COMPLETED;
-
-            // if claimed, its claimed
-            return QuestState.CLAIMED;
-
-        }, prereqs, subtasks, rewards);
+    /** Restores identity and independent progress before the page reconnects edges. */
+    Quest(UUID id, String title, String text, double x, double y, boolean manual) {
+        this.id = Objects.requireNonNull(id);
+        name.set(Objects.requireNonNull(title));
+        description.set(Objects.requireNonNull(text));
+        if (!Double.isFinite(x) || !Double.isFinite(y))
+            throw new IllegalArgumentException("Invalid quest coordinates");
+        this.x.set(x);
+        this.y.set(y);
+        this.manual.set(manual);
     }
 
-    // property getters
-    public ObjectBinding<QuestState> stateProperty() {
-        return state;
+    /** Completion goes straight to green unless a reward still needs to be claimed. */
+    private QuestState calculateState() {
+        for (Quest q : prerequisites) if (!q.isCompleted()) return QuestState.LOCKED;
+        if (tasks.isEmpty() ? !manual.get() : tasks.stream().anyMatch(t -> !t.getCompleted()))
+            return QuestState.AVAILABLE;
+        if (rewards.stream().anyMatch(r -> !r.getClaimed())) return QuestState.COMPLETED;
+        return QuestState.CLAIMED;
+    }
+
+    public boolean isCompleted() {
+        return state.get() == QuestState.COMPLETED || state.get() == QuestState.CLAIMED;
+    }
+
+    /** Completing a standalone quest is allowed only when its prerequisites are satisfied. */
+    public void complete() {
+        if (tasks.isEmpty() && state.get() == QuestState.AVAILABLE) manual.set(true);
+    }
+
+    public boolean isManual() {
+        return manual.get();
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name.get();
     }
 
     public StringProperty nameProperty() {
         return name;
     }
 
-    public StringProperty descriptionProperty() {
-        return description;
-    }
-
-    // regular getters
-    public String getName() {
-        return name.get();
-    }
-
     public String getDescription() {
         return description.get();
     }
 
-    public double getX() {
-        return this.mapX.get();
+    public StringProperty descriptionProperty() {
+        return description;
     }
 
-    public DoubleProperty xProperty() {
-        return this.mapX;
+    public double getX() {
+        return x.get();
     }
 
     public double getY() {
-        return this.mapY.get();
-    }
-    
-    public DoubleProperty yProperty() {
-        return this.mapY;
+        return y.get();
     }
 
-    public int getId() {
-        return id;
+    public DoubleProperty xProperty() {
+        return x;
+    }
+
+    public DoubleProperty yProperty() {
+        return y;
+    }
+
+    public ObjectBinding<QuestState> stateProperty() {
+        return state;
     }
 
     public ObservableList<Quest> getPrereqs() {
-        return prereqs;
+        return prerequisiteView;
     }
 
     public ObservableList<Subtask> getSubtasks() {
-        return subtasks;
+        return taskView;
     }
 
     public ObservableList<Reward> getRewards() {
-        return rewards;
+        return rewardView;
     }
 
-    // regular setters
-    public void setX(double x) {
-        this.mapX.set(x);
+    // Only Page may create edges after checking membership and reachability.
+    void addPrerequisite(Quest q) {
+        prerequisites.add(q);
     }
 
-    public void setY(double y) {
-        this.mapY.set(y);
+    boolean removePrerequisite(Quest q) {
+        return prerequisites.remove(q);
     }
 
-    public void setName(String value) {
-        name.set(value);
+    void clearPrerequisites() {
+        prerequisites.clear();
     }
 
-    public void setDescription(String value) {
-        description.set(value);
+    /** Adding a checklist supersedes any previous manual completion. */
+    public void addSubtask(Subtask task) {
+        tasks.add(Objects.requireNonNull(task));
+        manual.set(false);
     }
 
-    // adders
-    public void addPrerequisite(Quest quest) {
-        prereqs.add(quest);
-    }
-
-    public void addSubtask(Subtask subtask) {
-        subtasks.add(subtask);
+    public void removeSubtask(Subtask task) {
+        tasks.remove(task);
     }
 
     public void addReward(Reward reward) {
-        rewards.add(reward);
-    }
-
-    // removers
-    public void removePrerequisite(Quest quest) {
-        prereqs.remove(quest);
-    }
-
-    public void removeSubtask(Subtask subtask) {
-        subtasks.remove(subtask);
+        rewards.add(Objects.requireNonNull(reward));
     }
 
     public void removeReward(Reward reward) {
         rewards.remove(reward);
     }
 
+    /** Both row clicks and bulk claims enforce eligibility at the point of mutation. */
+    public void claim(Reward reward, UserProfile profile) {
+        if (state.get() == QuestState.COMPLETED && rewards.contains(reward)) reward.claim(profile);
+    }
+
+    public void claimAll(UserProfile profile) {
+        for (Reward r : rewards) claim(r, profile);
+    }
 }

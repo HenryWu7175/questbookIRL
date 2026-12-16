@@ -1,103 +1,87 @@
 package irlquestbook.view;
 
-import java.util.HashMap;
-import java.util.function.Consumer;
+import irlquestbook.model.*;
+
+import javafx.collections.ListChangeListener;
+import javafx.geometry.*;
+import javafx.scene.control.*;
+import javafx.scene.input.*;
+import javafx.scene.layout.*;
 
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
-import irlquestbook.model.Page;
-import irlquestbook.model.Quest;
-import irlquestbook.model.QuestBook;
-import irlquestbook.model.Tool;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.control.ToggleButton;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.StackPane;
+import java.util.*;
+import java.util.function.Consumer;
 
-public class QuestBookView extends BorderPane {
+/** Lazily constructs page canvases and keeps the editor controls above the active one. */
+public final class QuestBookView extends BorderPane {
+    private final Map<Page, PageView> pages = new HashMap<>();
+    private final StackPane canvas = new StackPane();
+    private PageView current;
+    private final QuestBook book;
+    private final Consumer<Quest> open;
 
-    private HashMap<Page, PageView> pages;
-    private StackPane stackPane;
-    private PageView currentPage;
-
-    public QuestBookView(QuestBook qb, Consumer<Quest> onQuestClick) {
-        this.pages = new HashMap<>();
-
-        // put stackpane in center (pageview goes in this)
-        this.stackPane = new StackPane();
-        this.setCenter(stackPane);
-
-        // create pageviews for pages and add to map
-        for (Page page : qb.getPages()) {
-            // setup view
-            PageView view = new PageView(page, qb, onQuestClick);
-
-            // add to hashmap
-            pages.put(page, view);
-        }
-
-        // disable tool when exiting edit mode
-        qb.editModeProperty().addListener((obs, was, now) -> {
-            if (!now) {
-                qb.setTool(Tool.NORMAL);
-            }
-        });
-
-        // create toggle button for edit mode
-        ToggleButton editToggle = new ToggleButton();
+    public QuestBookView(QuestBook book, Consumer<Quest> open) {
+        this.book = book;
+        this.open = open;
+        setCenter(canvas);
+        ToggleButton edit = new ToggleButton();
         FontIcon pencil = new FontIcon(Feather.EDIT_2);
         pencil.setIconSize(24);
-        editToggle.setGraphic(pencil);
-        editToggle.getStyleClass().addAll("edit-toggle", "clickable");
-        editToggle.setPrefSize(40, 40);
-        editToggle.setMinSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        editToggle.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        editToggle.selectedProperty().bindBidirectional(qb.editModeProperty());
-
-        // create toolbar
-        ToolbarView toolbar = new ToolbarView(qb);
-        toolbar.visibleProperty().bind(qb.editModeProperty());
-        toolbar.managedProperty().bind(qb.editModeProperty());
-        toolbar.setMaxWidth(Region.USE_PREF_SIZE);
-        toolbar.setMaxHeight(Region.USE_PREF_SIZE);
-
-        // add it to stackpane
-        this.stackPane.getChildren().addAll(editToggle, toolbar);
+        edit.setGraphic(pencil);
+        edit.setAccessibleText("Edit book");
+        edit.setTooltip(new Tooltip("Edit book"));
+        edit.getStyleClass().addAll("edit-toggle", "clickable");
+        edit.setPrefSize(40, 40);
+        edit.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        edit.selectedProperty().bindBidirectional(book.editModeProperty());
+        ToolbarView toolbar = new ToolbarView(book);
+        toolbar.visibleProperty().bind(book.editModeProperty());
+        toolbar.managedProperty().bind(toolbar.visibleProperty());
+        toolbar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        canvas.getChildren().addAll(edit, toolbar);
         StackPane.setAlignment(toolbar, Pos.TOP_CENTER);
-        StackPane.setAlignment(editToggle, Pos.TOP_RIGHT);
-        StackPane.setMargin(editToggle, new Insets(12));
+        StackPane.setAlignment(edit, Pos.TOP_RIGHT);
+        StackPane.setMargin(edit, new Insets(12));
         StackPane.setMargin(toolbar, new Insets(12));
-        this.stackPane.setPadding(Insets.EMPTY);
-
-        // create sidebar
-        SidebarView sb = new SidebarView(qb, page -> {
-            if (page == null) {
-                stackPane.getChildren().remove(currentPage);
-                currentPage = null;
-                return;
-            }
-            PageView newPage = pages.get(page);
-            if (newPage == null) {
-                newPage = new PageView(page, qb, onQuestClick);
-                pages.put(page, newPage);
-            }
-
-            // 4. Swap the views
-            if (currentPage != null) {
-                stackPane.getChildren().remove(currentPage);
-            }
-            stackPane.getChildren().add(0, newPage);
-            currentPage = newPage;
-        });
-
-        sb.prefWidthProperty().bind(this.widthProperty().multiply(0.25));
-        sb.setMinWidth(Region.USE_PREF_SIZE);
-
-        // add sidebar to borderpane
-        this.setLeft(sb);
+        book.getPages()
+                .addListener(
+                        (ListChangeListener<Page>)
+                                change -> {
+                                    while (change.next())
+                                        for (Page page : change.getRemoved()) {
+                                            PageView removed = pages.remove(page);
+                                            if (removed != null) {
+                                                if (current == removed) select(null);
+                                                removed.dispose();
+                                            }
+                                        }
+                                });
+        SidebarView sidebar = new SidebarView(book, this::select);
+        sidebar.prefWidthProperty().bind(widthProperty().multiply(0.25));
+        setLeft(sidebar);
+        addEventFilter(
+                KeyEvent.KEY_PRESSED,
+                e -> {
+                    if (e.getCode() == KeyCode.ESCAPE && current != null)
+                        current.cancelConnection();
+                });
     }
 
+    /** Number of materialized canvases, including previously visited pages. */
+    int cachedPageCount() {
+        return pages.size();
+    }
+
+    /** Hidden pages retain their canvas, never a partially selected connection. */
+    private void select(Page page) {
+        if (current != null) {
+            current.cancelConnection();
+            canvas.getChildren().remove(current);
+        }
+        current =
+                page == null ? null : pages.computeIfAbsent(page, p -> new PageView(p, book, open));
+        if (current != null) canvas.getChildren().add(0, current);
+    }
 }

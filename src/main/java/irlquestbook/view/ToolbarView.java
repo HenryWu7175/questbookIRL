@@ -1,15 +1,17 @@
 package irlquestbook.view;
 
-import org.kordamp.ikonli.Ikon;
-import org.kordamp.ikonli.feather.Feather;
-import org.kordamp.ikonli.javafx.FontIcon;
-
 import irlquestbook.model.*;
+
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.HBox;
 
+import org.kordamp.ikonli.Ikon;
+import org.kordamp.ikonli.feather.Feather;
+import org.kordamp.ikonli.javafx.FontIcon;
+
+/** Synchronizes the selected canvas tool with the book, including resets when editing ends. */
 public class ToolbarView extends HBox {
     private final ToggleGroup group = new ToggleGroup();
 
@@ -23,21 +25,23 @@ public class ToolbarView extends HBox {
 
         normal.setSelected(true);
 
-        group.selectedToggleProperty().addListener((obs, old, sel) -> {
-            if (sel != null)
-                qb.setTool((Tool) sel.getUserData());
-            else
-                group.selectToggle(old);
-        });
+        group.selectedToggleProperty()
+                .addListener(
+                        (obs, old, sel) -> {
+                            if (sel != null) qb.setTool((Tool) sel.getUserData());
+                            else group.selectToggle(old);
+                        });
 
-        qb.toolProperty().addListener((obs, old, val) -> {
-            for (Toggle t : group.getToggles()) {
-                if (t.getUserData() == val) {
-                    group.selectToggle(t);
-                    break;
-                }
-            }
-        });
+        qb.toolProperty()
+                .addListener(
+                        (obs, old, val) -> {
+                            for (Toggle t : group.getToggles()) {
+                                if (t.getUserData() == val) {
+                                    group.selectToggle(t);
+                                    break;
+                                }
+                            }
+                        });
     }
 
     private ToggleButton makeToolButton(Tool tool, Ikon ikon) {
@@ -48,6 +52,8 @@ public class ToolbarView extends HBox {
         btn.setGraphic(icon);
         btn.getStyleClass().addAll("clickable", "edit-toggle");
         btn.setUserData(tool);
+        btn.setAccessibleText(tool.name());
+        btn.setTooltip(new javafx.scene.control.Tooltip(tool.name()));
         btn.setPrefSize(40, 40);
         btn.setToggleGroup(group);
 
