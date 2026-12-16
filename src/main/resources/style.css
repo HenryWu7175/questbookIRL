@@ -41,6 +41,16 @@
     -fx-background-color: -hex-button-selected-hover;
 }
 
+.drop-before .page-btn {
+    -fx-border-color: -hex-accent-secondary transparent -hex-border transparent;
+    -fx-border-width: 3 0 1 0;
+}
+
+.drop-after .page-btn {
+    -fx-border-color: transparent transparent -hex-accent-secondary transparent;
+    -fx-border-width: 0 0 3 0;
+}
+
 .share-page {
     -fx-background-color: transparent;
     -fx-background-radius: 16;
@@ -304,6 +314,28 @@
     -fx-border-insets: -3, -2;
     -fx-border-width: 1, 3;
     -fx-effect: dropshadow(gaussian, rgba(255, 163, 46, 0.65), 12, 0.25, 0, 0);
+}
+
+.selection-box {
+    -fx-fill: rgba(48, 116, 173, 0.16);
+    -fx-stroke: #23639B;
+    -fx-stroke-dash-array: 5 3;
+}
+
+.quest:selected {
+    -fx-border-color: #23639B, white;
+    -fx-border-insets: -5, -2;
+    -fx-border-width: 3, 2;
+}
+
+.zoom-menu > .arrow-button > .arrow {
+    -fx-rotate: 180;
+}
+
+.zoom-menu > .label {
+    -fx-padding: 0 0 0 7;
+    -fx-text-fill: -hex-border;
+    -fx-font-weight: bold;
 }
 
 .quest-connector:highlighted {

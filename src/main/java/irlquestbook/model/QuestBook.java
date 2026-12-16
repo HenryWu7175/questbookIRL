@@ -10,6 +10,12 @@ public final class QuestBook {
     private final ObservableList<Page> pages = FXCollections.observableArrayList();
     private final ObservableList<Page> view = FXCollections.unmodifiableObservableList(pages);
     private final BooleanProperty editMode = new SimpleBooleanProperty();
+    private final EditHistory history = new EditHistory(this);
+
+    public EditHistory history() {
+        return history;
+    }
+
     private final ObjectProperty<Tool> tool = new SimpleObjectProperty<>(Tool.NORMAL);
     private final UserProfile profile;
 
@@ -129,9 +135,27 @@ public final class QuestBook {
     public void addPage(Page page) {
         if (pages.contains(page)) throw new IllegalArgumentException("Page already in this book");
         pages.add(Objects.requireNonNull(page));
+        history.record(page, () -> pages.remove(page), () -> pages.add(page));
     }
 
     public void removePage(Page page) {
-        pages.remove(page);
+        int index = pages.indexOf(page);
+        if (index < 0) return;
+        pages.remove(index);
+        history.record(page, () -> pages.add(index, page), () -> pages.remove(page));
+    }
+
+    /** Move to a gap in the original list. A permutation keeps each open canvas alive. */
+    public boolean movePage(Page page, int gap) {
+        int from = pages.indexOf(page);
+        if (getEditMode() || from < 0 || gap < 0 || gap > pages.size()) return false;
+        int to = gap > from ? gap - 1 : gap;
+        if (from == to) return false;
+        List<Page> order = new ArrayList<>(pages);
+        order.add(to, order.remove(from));
+        Map<Page, Integer> positions = new HashMap<>();
+        for (int i = 0; i < order.size(); i++) positions.put(order.get(i), i);
+        FXCollections.sort(pages, Comparator.comparingInt(positions::get));
+        return true;
     }
 }

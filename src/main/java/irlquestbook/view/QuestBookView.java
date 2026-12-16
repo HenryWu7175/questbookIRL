@@ -52,7 +52,7 @@ public final class QuestBookView extends BorderPane {
         edit.setPrefSize(40, 40);
         edit.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         edit.selectedProperty().bindBidirectional(book.editModeProperty());
-        ToolbarView toolbar = new ToolbarView(book);
+        ToolbarView toolbar = new ToolbarView(book, this::replay);
         toolbar.visibleProperty().bind(book.editModeProperty());
         toolbar.managedProperty().bind(toolbar.visibleProperty());
         toolbar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
@@ -80,9 +80,19 @@ public final class QuestBookView extends BorderPane {
         addEventFilter(
                 KeyEvent.KEY_PRESSED,
                 e -> {
-                    if (current == null
-                            || isDisabled()
-                            || e.getTarget() instanceof TextInputControl) return;
+                    if (isDisabled() || e.getTarget() instanceof TextInputControl) return;
+                    if (book.getEditMode()
+                            && e.isShortcutDown()
+                            && !e.isAltDown()
+                            && (e.getCode() == KeyCode.Z
+                                    || (e.getCode() == KeyCode.Y
+                                            && e.isControlDown()
+                                            && !e.isShiftDown()))) {
+                        replay(e.getCode() == KeyCode.Y || e.isShiftDown());
+                        e.consume();
+                        return;
+                    }
+                    if (current == null) return;
                     if (e.isShortcutDown() && !e.isAltDown() && !e.isShiftDown()) {
                         if (e.getCode() == KeyCode.C) {
                             current.copySelection().ifPresent(copy -> clipboard = copy);
@@ -93,12 +103,32 @@ public final class QuestBookView extends BorderPane {
                         }
                         return;
                     }
-                    if (e.getCode() == KeyCode.ESCAPE) current.cancelConnection();
+                    if (e.getCode() == KeyCode.ESCAPE) {
+                        current.cancelConnection();
+                        current.clearSelection();
+                    }
+                    if (e.getCode() == KeyCode.DELETE || e.getCode() == KeyCode.BACK_SPACE) {
+                        current.deleteSelection();
+                        e.consume();
+                    }
                     if (e.getCode() == KeyCode.HOME) {
                         current.resetPan();
                         e.consume();
                     }
                 });
+    }
+
+    private void replay(boolean redo) {
+        if (current != null && current.moving()) return;
+        if (!(redo ? book.history().canRedoProperty() : book.history().canUndoProperty()).get())
+            return;
+        if (current != null) {
+            current.cancelConnection();
+            current.clearSelection();
+        }
+        Page affected = book.history().replay(redo);
+        if (affected != null && pages.get(affected) != current)
+            ((SidebarView) getLeft()).select(affected);
     }
 
     /** Number of materialized canvases, including previously visited pages. */

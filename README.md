@@ -33,7 +33,9 @@ To correct an accidental completion, select **Undo completion** or uncheck a tas
 
 ## Create your first quest
 
-Drag empty space to pan in any direction, with or without edit mode. Press **Home** to return to the original view. Each page remembers its view until you close the app. Panning never moves the saved quests. With the plus tool, click to create a quest or drag to pan.
+Right-drag to pan in either mode. A quick right-click opens a menu. Scroll over the map to zoom around the pointer, or use the percentage button beside the crosshair to zoom around the center from 50% to 200% in 25% steps. **Home** resets the camera. Each page remembers its view until you close the app.
+
+Left-drag empty space to select quests whose centers fall inside the box. With the pointer tool, drag any selected quest to move the group. Copy the selection with **Ctrl+C** (**Command+C** on Mac), or press **Delete** or **Backspace** to review a deletion prompt. Click empty space or press **Escape** to clear the selection. A single click with the plus tool still creates a quest.
 
 Right-click empty space to enter or exit edit mode. Hover over a quest to highlight it, or over a connector to highlight its entire questline. Hold the left mouse button on a connector and drag to move all connected quests together in either mode. Branches and shared prerequisites move with the group. With the trash tool selected, a click removes the connector and a drag moves the group.
 
@@ -44,13 +46,26 @@ The bottom-right controls work in both modes. **Crosshair** centers and fits the
 3. To require A before B, choose Connect and click A then B. Escape cancels a pending connection. The trash tool removes a quest or an edge.
 4. Leave edit mode to complete tasks or use **Complete quest** for a quest without subtasks. Finishing a quest unlocks its dependents. Claiming rewards is optional. Each XP reward pays once.
 
+In normal mode, drag a page name in the sidebar and drop it above or below another page. The highlighted line shows where it will land. The app saves the new order and keeps your current page open. In edit mode, dragging in a page name selects text.
+
+### Undo and redo
+
+In edit mode, use the two arrows beside the four editing tools or the following shortcuts.
+
+| Action | Windows | macOS |
+|---|---|---|
+| Undo | Ctrl+Z | Command+Z |
+| Redo | Ctrl+Y or Ctrl+Shift+Z | Command+Shift+Z |
+
+The editor remembers up to 50 steps across pages until you leave edit mode. Each drag, paste, group deletion or auto-format counts as one step. Closing a quest editor groups its changes into one step. Page additions, imports, renames and deletions also support undo. Making a new edit after undo clears redo. While typing, the shortcuts control the text field. Camera movements, quest completion and reward claims stay outside edit history.
+
 ## Copy quests and reuse pages
 
 The **Quest colors** legend stays in the bottom-left corner of the map. Select its **ⓘ** icon for a quick guide.
 
 Hover over a quest to copy just that quest, or hover over a connector to copy the entire highlighted questline. Press **Ctrl+C**, point to a destination on this page or another page, then press **Ctrl+V**. On macOS, use **Command+C** and **Command+V**. The copy stays available until you copy another selection or close the app.
 
-**Add Page** and **Import Page** stay below the scrolling page list in both modes. To save a reusable template, right-click empty space on the map and choose **Save page template...**. To import a page, select **Import Page** and open a template JSON file or an existing `questbook.json`. If the book has several pages, choose one. The app adds it as a new page.
+Enter edit mode to see **Add Page** and **Import Page** below the scrolling page list. To save a reusable template, right-click empty space on the map and choose **Save page template...**. To import a page, select **Import Page** and open a template JSON file or an existing `questbook.json`. If the book has several pages, choose one. The app adds it as a new page.
 
 Copies and imports keep quest descriptions, tasks, rewards and connections between the copied quests. A quest copied alone starts without prerequisites. Each copy starts with unchecked tasks, incomplete quests and unclaimed rewards. Your XP stays the same.
 

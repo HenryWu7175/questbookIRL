@@ -42,6 +42,7 @@ final class QuestView extends StackPane {
         setOnMousePressed(
                 e -> {
                     if (e.getButton() != MouseButton.PRIMARY) return;
+                    viewport.beginMarkerDrag(quest);
                     start = new Point2D(e.getSceneX(), e.getSceneY());
                     moved = false;
                     tooltip.setVisible(false);
@@ -56,8 +57,7 @@ final class QuestView extends StackPane {
                     Point2D position =
                             viewport.boundedPosition(
                                     origin.getX() + delta.getX(), origin.getY() + delta.getY());
-                    quest.xProperty().set(position.getX());
-                    quest.yProperty().set(position.getY());
+                    viewport.moveMarker(quest, position);
                 });
         setOnMouseReleased(
                 e -> {
@@ -65,6 +65,7 @@ final class QuestView extends StackPane {
                     boolean open =
                             !moved && start.distance(e.getSceneX(), e.getSceneY()) < THRESHOLD;
                     start = null;
+                    viewport.finishMove();
                     if (open) click.run();
                 });
         setOnMouseEntered(

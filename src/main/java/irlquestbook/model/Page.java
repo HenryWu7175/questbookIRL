@@ -36,6 +36,33 @@ public final class Page {
         return view;
     }
 
+    record Marker(Quest quest, double x, double y, List<Quest> parents) {}
+
+    List<Marker> snapshot() {
+        return quests.stream()
+                .map(q -> new Marker(q, q.getX(), q.getY(), List.copyOf(q.getPrereqs())))
+                .toList();
+    }
+
+    /** Restore membership before edges so every connector has two live endpoints. */
+    void restoreMap(List<Marker> markers) {
+        Set<Quest> keep = new HashSet<>();
+        for (Marker marker : markers) keep.add(marker.quest);
+        for (Quest q : List.copyOf(quests)) if (!keep.contains(q)) removeQuest(q);
+        for (int i = 0; i < markers.size(); i++) {
+            Marker marker = markers.get(i);
+            if (i >= quests.size() || quests.get(i) != marker.quest) quests.add(i, marker.quest);
+            marker.quest.xProperty().set(marker.x);
+            marker.quest.yProperty().set(marker.y);
+        }
+        for (Marker marker : markers) {
+            Quest q = marker.quest;
+            if (q.getPrereqs().equals(marker.parents)) continue;
+            q.clearPrerequisites();
+            marker.parents.forEach(q::addPrerequisite);
+        }
+    }
+
     /** A merge has multiple possible paths back, so leave that choice to the map. */
     public Optional<Quest> previousQuest(Quest current) {
         return current.getPrereqs().size() == 1

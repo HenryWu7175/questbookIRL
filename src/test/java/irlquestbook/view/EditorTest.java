@@ -26,6 +26,321 @@ import java.util.concurrent.*;
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
     @Test
+    void pageNameTypingAndFormattingAreSeparateUndoSteps() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    Page page = book.getPages().getFirst();
+                    QuestBookView view = new QuestBookView(book, url -> {}, (p, q) -> {});
+                    new Scene(view, 900, 600);
+                    view.applyCss();
+                    view.layout();
+                    book.setEditMode(true);
+                    TextField name = (TextField) view.lookup(".text-field");
+                    name.setText("A");
+                    name.setText("ABC");
+                    BookData before = BookData.capture(book);
+                    PageView map = (PageView) view.lookup(".page");
+                    mapButton(map, "Auto-format all questlines on this page").fire();
+                    assertNotEquals(before, BookData.capture(book));
+                    shortcut(map, KeyCode.Z);
+                    assertEquals(before, BookData.capture(book));
+                    shortcut(map, KeyCode.Z);
+                    assertEquals("myquests", page.getName());
+                    shortcut(map, KeyCode.Y);
+                    assertEquals("ABC", name.getText());
+                    return null;
+                });
+    }
+
+    @Test
+    void historyGroupsMovesRestoresConnectionsAndOnlyRunsWhileEditing() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest a = page.createQuest(60, 80), b = page.createQuest(170, 120);
+                    page.connect(a, b);
+                    QuestBookView view = new QuestBookView(book, url -> {}, (p, q) -> {});
+                    new Scene(view, 900, 600);
+                    view.applyCss();
+                    view.layout();
+                    PageView map = (PageView) view.lookup(".page");
+                    ToolbarView tools =
+                            (ToolbarView)
+                                    view.lookupAll(".edit-toggle").stream()
+                                            .map(Node::getParent)
+                                            .filter(ToolbarView.class::isInstance)
+                                            .findFirst()
+                                            .orElseThrow();
+                    assertFalse(tools.isVisible());
+                    book.setEditMode(true);
+                    assertTrue(tools.isVisible());
+                    Button undo = (Button) tools.getChildren().get(4),
+                            redo = (Button) tools.getChildren().get(5);
+                    assertTrue(undo.isDisabled());
+                    assertTrue(redo.isDisabled());
+                    Node first = map.lookup(".quest");
+                    first.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 300, 80));
+                    first.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 320, 90));
+                    first.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 340, 100));
+                    first.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 340, 100));
+                    assertEquals(100, a.getX());
+                    undo.fire();
+                    assertEquals(60, a.getX());
+                    assertTrue(undo.isDisabled());
+                    redo.fire();
+                    assertEquals(100, a.getX());
+                    book.setTool(Tool.DELETE);
+                    click(first);
+                    assertEquals(1, page.getQuests().size());
+                    shortcut(map, KeyCode.Z);
+                    assertSame(a, page.getQuests().getFirst());
+                    assertSame(a, b.getPrereqs().getFirst());
+                    assertEquals(1, map.lookupAll(".quest-connector").size());
+                    shortcut(map, KeyCode.Y);
+                    assertEquals(1, page.getQuests().size());
+                    shortcut(map, KeyCode.Z);
+                    map.fireEvent(
+                            new KeyEvent(
+                                    KeyEvent.KEY_PRESSED,
+                                    "",
+                                    "",
+                                    KeyCode.Z,
+                                    true,
+                                    true,
+                                    false,
+                                    false));
+                    assertEquals(1, page.getQuests().size());
+                    shortcut(map, KeyCode.Z);
+                    book.setTool(Tool.CREATE);
+                    click(map);
+                    assertEquals(3, page.getQuests().size());
+                    assertTrue(redo.isDisabled());
+                    book.setEditMode(false);
+                    shortcut(map, KeyCode.Z);
+                    assertEquals(3, page.getQuests().size());
+                    book.setEditMode(true);
+                    assertTrue(undo.isDisabled());
+                    return null;
+                });
+    }
+
+    @Test
+    void undoWorksAcrossDeletedPagesAndClosedQuestEditors() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest q = page.createQuest(0, 0);
+                    q.complete();
+                    QuestBookView view = new QuestBookView(book, url -> {}, (p, node) -> {});
+                    new Scene(view, 900, 600);
+                    view.applyCss();
+                    view.layout();
+                    book.setEditMode(true);
+                    QuestDetailView details =
+                            new QuestDetailView(new StackPane(), page, q, book, () -> {});
+                    q.nameProperty().set("Changed");
+                    button(details, "Add subtask").fire();
+                    button(details, "Add XP").fire();
+                    button(details, "X").fire();
+                    shortcut(view, KeyCode.Z);
+                    assertEquals("New Quest", q.getName());
+                    assertTrue(q.isCompleted());
+                    assertTrue(q.getRewards().isEmpty());
+                    shortcut(view, KeyCode.Y);
+                    assertEquals("Changed", q.getName());
+                    assertEquals(1, q.getSubtasks().size());
+                    assertEquals(1, q.getRewards().size());
+                    book.removePage(page);
+                    shortcut(view, KeyCode.Z);
+                    assertSame(page, book.getPages().getFirst());
+                    assertNotNull(view.lookup(".page"));
+                    button(view, "Add Page").fire();
+                    Page second = book.getPages().getLast();
+                    book.removePage(page);
+                    shortcut(view, KeyCode.Z);
+                    assertEquals(java.util.List.of(page, second), book.getPages());
+                    shortcut(view, KeyCode.Z);
+                    assertEquals(java.util.List.of(page), book.getPages());
+                    assertNotNull(view.lookup(".page"));
+                    return null;
+                });
+    }
+
+    @Test
+    void zoomAndReverseBoxDragOperateInMapCoordinates() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest a = page.createQuest(200, 150),
+                            b = page.createQuest(300, 200),
+                            other = page.createQuest(420, 230);
+                    PageView map = new PageView(page, book, q -> fail("Drag opened a quest"));
+                    new Scene(map, 600, 400);
+                    map.applyCss();
+                    map.layout();
+                    MenuButton zoom = (MenuButton) map.lookup(".zoom-menu");
+                    assertEquals(javafx.geometry.Side.TOP, zoom.getPopupSide());
+                    assertTrue(zoom.getTooltip().getStyleClass().contains("quest-tooltip"));
+                    assertEquals(
+                            java.util.List.of("50%", "75%", "100%", "125%", "150%", "175%", "200%"),
+                            zoom.getItems().stream().map(MenuItem::getText).toList());
+                    zoom.getItems().getLast().fire();
+                    assertEquals("200%", zoom.getText());
+                    Node first = map.lookup(".quest");
+                    assertEquals(100, first.localToScene(0, 0).getX(), .01);
+                    map.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 380, 280));
+                    map.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 70, 70));
+                    map.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 70, 70));
+                    assertEquals(2, map.copySelection().orElseThrow().size());
+                    first.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 130, 130));
+                    first.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 170, 150));
+                    first.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 170, 150));
+                    assertEquals(220, a.getX(), .01);
+                    assertEquals(320, b.getX(), .01);
+                    assertEquals(210, b.getY(), .01);
+                    assertEquals(420, other.getX(), .01);
+                    click(map);
+                    assertTrue(map.copySelection().isEmpty());
+                    map.resetPan();
+                    assertEquals("100%", zoom.getText());
+                    map.fireEvent(
+                            new ScrollEvent(
+                                    ScrollEvent.SCROLL,
+                                    220,
+                                    160,
+                                    220,
+                                    160,
+                                    false,
+                                    false,
+                                    false,
+                                    false,
+                                    false,
+                                    false,
+                                    0,
+                                    40,
+                                    0,
+                                    40,
+                                    ScrollEvent.HorizontalTextScrollUnits.NONE,
+                                    0,
+                                    ScrollEvent.VerticalTextScrollUnits.NONE,
+                                    0,
+                                    0,
+                                    null));
+                    assertEquals("125%", zoom.getText());
+                    assertEquals(220, first.localToScene(0, 0).getX(), .01);
+                    map.dispose();
+                    return null;
+                });
+    }
+
+    @Test
+    void rightDragSuppressesBothPressAndReleaseMenus() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    PageView map = new PageView(book.getPages().getFirst(), book, q -> fail());
+                    Stage owner = new Stage();
+                    owner.setOpacity(0);
+                    owner.setScene(new Scene(map, 600, 400));
+                    owner.show();
+                    try {
+                        for (Node target : java.util.List.of(map, map.lookup(".quest"))) {
+                            target.fireEvent(right(MouseEvent.MOUSE_PRESSED, 30, 30));
+                            target.fireEvent(
+                                    new ContextMenuEvent(
+                                            ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                                            30,
+                                            30,
+                                            100,
+                                            100,
+                                            false,
+                                            null));
+                            target.fireEvent(right(MouseEvent.MOUSE_DRAGGED, 70, 70));
+                            target.fireEvent(right(MouseEvent.MOUSE_RELEASED, 70, 70));
+                            target.fireEvent(
+                                    new ContextMenuEvent(
+                                            ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                                            70,
+                                            70,
+                                            140,
+                                            140,
+                                            false,
+                                            null));
+                            assertTrue(
+                                    Window.getWindows().stream()
+                                            .noneMatch(ContextMenu.class::isInstance));
+                        }
+                        map.fireEvent(right(MouseEvent.MOUSE_PRESSED, 20, 20));
+                        map.fireEvent(
+                                new ContextMenuEvent(
+                                        ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                                        20,
+                                        20,
+                                        100,
+                                        100,
+                                        false,
+                                        null));
+                        map.fireEvent(right(MouseEvent.MOUSE_RELEASED, 20, 20));
+                        assertTrue(
+                                Window.getWindows().stream()
+                                        .anyMatch(ContextMenu.class::isInstance));
+                    } finally {
+                        map.dispose();
+                        owner.close();
+                    }
+                    return null;
+                });
+    }
+
+    @Test
+    void pageMovesPreserveCanvasAndSavedOrderAndRequireNormalMode(@TempDir Path dir)
+            throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page first = book.addPage(), middle = book.addPage(), last = book.addPage();
+                    first.setName("First");
+                    middle.setName("Middle");
+                    last.setName("Last");
+                    QuestBookView view = new QuestBookView(book, url -> {}, (p, q) -> {});
+                    new Scene(view, 900, 600);
+                    view.applyCss();
+                    view.layout();
+                    Button source = button(view, "First");
+                    Node canvas = view.lookup(".page");
+                    assertNotNull(canvas);
+                    assertTrue(book.movePage(first, 3));
+                    assertEquals(java.util.List.of(middle, last, first), book.getPages());
+                    assertSame(canvas, view.lookup(".page"));
+                    assertTrue(source.getStyleClass().contains("selected"));
+                    assertSame(
+                            source.getParent(),
+                            source.getParent().getParent().getChildrenUnmodifiable().getLast());
+                    JsonPersistence store = new JsonPersistence(dir.resolve("book.json"));
+                    store.save(BookData.capture(book));
+                    assertEquals(
+                            java.util.List.of("Middle", "Last", "First"),
+                            store.load().orElseThrow().getPages().stream()
+                                    .map(Page::getName)
+                                    .toList());
+                    assertFalse(book.movePage(first, 2));
+                    book.setEditMode(true);
+                    assertFalse(source.isVisible());
+                    assertFalse(book.movePage(first, 0));
+                    assertSame(first, book.getPages().getLast());
+                    book.setEditMode(false);
+                    assertTrue(book.movePage(first, 0));
+                    assertSame(first, book.getPages().getFirst());
+                    assertSame(canvas, view.lookup(".page"));
+                    return null;
+                });
+    }
+
+    @Test
     void taskAndRewardControlsReopenAfterRemoval() throws Exception {
         onFx(
                 () -> {
@@ -162,7 +477,9 @@ class EditorTest {
                     Node connector = map.lookup(".connector-target");
                     connector.fireEvent(mouse(MouseEvent.MOUSE_ENTERED, 120, 150));
                     shortcut(map, KeyCode.C);
+                    book.setEditMode(true);
                     button(view, "Add Page").fire();
+                    book.setEditMode(false);
                     Page second = book.getPages().getLast();
                     PageView destination = (PageView) view.lookup(".page");
                     view.applyCss();
@@ -199,9 +516,9 @@ class EditorTest {
                     assertEquals(12, legend.getLayoutX(), 1);
                     assertEquals(map.getHeight() - 12, legend.getLayoutY() + legend.getHeight(), 1);
                     var location = legend.localToScene(0, 0);
-                    map.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 100, 100));
-                    map.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 170, 150));
-                    map.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 170, 150));
+                    map.fireEvent(right(MouseEvent.MOUSE_PRESSED, 100, 100));
+                    map.fireEvent(right(MouseEvent.MOUSE_DRAGGED, 170, 150));
+                    map.fireEvent(right(MouseEvent.MOUSE_RELEASED, 170, 150));
                     assertEquals(location, legend.localToScene(0, 0));
                     for (boolean edit : new boolean[] {false, true}) {
                         book.setEditMode(edit);
@@ -209,9 +526,10 @@ class EditorTest {
                         view.layout();
                         for (String label : java.util.List.of("Add Page", "Import Page")) {
                             Button control = button(view, label);
-                            assertTrue(control.isVisible());
+                            assertEquals(edit, control.isVisible());
+                            assertEquals(edit, control.isManaged());
                             assertInstanceOf(SidebarView.class, control.getParent());
-                            assertTrue(control.getHeight() >= 39);
+                            if (edit) assertTrue(control.getHeight() >= 39);
                         }
                     }
                     return null;
@@ -792,6 +1110,28 @@ class EditorTest {
                 null);
     }
 
+    private static MouseEvent right(javafx.event.EventType<MouseEvent> type, double x, double y) {
+        return new MouseEvent(
+                type,
+                x,
+                y,
+                x,
+                y,
+                MouseButton.SECONDARY,
+                1,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                type != MouseEvent.MOUSE_RELEASED,
+                false,
+                false,
+                false,
+                null);
+    }
+
     private static void click(Node node) {
         node.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 10));
         node.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 10));
@@ -814,17 +1154,17 @@ class EditorTest {
                     Node line = view.lookup(".quest-connector");
                     assertNotNull(line);
                     BookData before = BookData.capture(book);
-                    view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 100, 100));
-                    view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 130, 80));
-                    view.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 130, 80));
+                    view.fireEvent(right(MouseEvent.MOUSE_PRESSED, 100, 100));
+                    view.fireEvent(right(MouseEvent.MOUSE_DRAGGED, 130, 80));
+                    view.fireEvent(right(MouseEvent.MOUSE_RELEASED, 130, 80));
                     assertEquals(80, first.localToScene(0, 0).getX());
                     assertEquals(40, first.localToScene(0, 0).getY());
                     assertEquals(first.localToScene(15, 15), line.localToScene(65, 75));
                     book.setEditMode(true);
                     book.setTool(Tool.CREATE);
-                    view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 10, 10));
-                    view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 80, 80));
-                    view.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 80, 80));
+                    view.fireEvent(right(MouseEvent.MOUSE_PRESSED, 10, 10));
+                    view.fireEvent(right(MouseEvent.MOUSE_DRAGGED, 80, 80));
+                    view.fireEvent(right(MouseEvent.MOUSE_RELEASED, 80, 80));
                     assertEquals(before, BookData.capture(book));
                     assertEquals(150, first.localToScene(0, 0).getX());
                     assertEquals(110, first.localToScene(0, 0).getY());

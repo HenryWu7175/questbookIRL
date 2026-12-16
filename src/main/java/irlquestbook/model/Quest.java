@@ -90,6 +90,37 @@ public final class Quest {
         return manual.get();
     }
 
+    record TaskEdit(Subtask task, String name) {}
+
+    record RewardEdit(Reward reward, String name) {}
+
+    record Details(
+            String name,
+            String description,
+            boolean manual,
+            List<TaskEdit> tasks,
+            List<RewardEdit> rewards) {}
+
+    Details details() {
+        return new Details(
+                getName(),
+                getDescription(),
+                isManual(),
+                tasks.stream().map(t -> new TaskEdit(t, t.getName())).toList(),
+                rewards.stream().map(r -> new RewardEdit(r, r.getName())).toList());
+    }
+
+    /** Retain claim and checklist state on the original objects without reapplying rewards. */
+    void restoreDetails(Details saved) {
+        name.set(saved.name);
+        description.set(saved.description);
+        saved.tasks.forEach(t -> t.task.setName(t.name));
+        saved.rewards.forEach(r -> r.reward.nameProperty().set(r.name));
+        tasks.setAll(saved.tasks.stream().map(TaskEdit::task).toList());
+        rewards.setAll(saved.rewards.stream().map(RewardEdit::reward).toList());
+        manual.set(saved.manual);
+    }
+
     public UUID getId() {
         return id;
     }

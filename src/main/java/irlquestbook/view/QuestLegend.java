@@ -56,7 +56,9 @@ Start with a red quest. Click it to check off tasks or choose Complete quest. Fi
 
 Light blue means rewards are ready. Claim them to turn the quest green. You can undo completion until you claim a reward.
 
-Drag empty space to pan, a quest to move it, or a line to move the whole chain. Home resets the camera.
+Right-drag to pan. Scroll to zoom or choose a percentage. Home resets the camera.
+
+Left-drag empty space to select quests. Drag a selected quest to move the group, press Delete to remove it or Escape to deselect. Drag a connector to move its whole chain.
 
 Use the pencil to edit. Choose + and click empty space to add a quest. With Connect, click the prerequisite first, then the quest it unlocks.
 

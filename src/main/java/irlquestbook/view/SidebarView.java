@@ -7,6 +7,7 @@ import javafx.collections.ListChangeListener;
 import javafx.geometry.Pos;
 import javafx.geometry.Side;
 import javafx.scene.control.*;
+import javafx.scene.input.*;
 import javafx.scene.layout.*;
 
 import org.kordamp.ikonli.feather.Feather;
@@ -22,6 +23,9 @@ final class SidebarView extends VBox {
     private final VBox rows = new VBox();
     private final Map<Page, Button> buttons = new HashMap<>();
     private Page selected;
+    private Page dragging;
+    private HBox indicator;
+    private final ScrollPane scroll = new ScrollPane(rows);
 
     SidebarView(QuestBook book, Consumer<Page> show, Consumer<String> openLink) {
         this.book = book;
@@ -33,7 +37,6 @@ final class SidebarView extends VBox {
                         "Import Page",
                         Feather.UPLOAD,
                         () -> PageFiles.importPage(getScene().getWindow(), book));
-        ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
         scroll.setMinHeight(0);
         VBox.setVgrow(scroll, Priority.ALWAYS);
@@ -45,6 +48,18 @@ final class SidebarView extends VBox {
                         (ListChangeListener<Page>)
                                 change -> {
                                     while (change.next()) {
+                                        if (change.wasPermutated()) {
+                                            rows.getChildren()
+                                                    .setAll(
+                                                            book.getPages().stream()
+                                                                    .map(
+                                                                            page ->
+                                                                                    buttons.get(
+                                                                                                    page)
+                                                                                            .getParent())
+                                                                    .toList());
+                                            continue;
+                                        }
                                         for (Page removed : change.getRemoved()) {
                                             rows.getChildren().remove(change.getFrom());
                                             buttons.remove(removed);
@@ -68,6 +83,9 @@ final class SidebarView extends VBox {
         button.getStyleClass().addAll("page-btn", "clickable");
         button.setMaxWidth(Double.MAX_VALUE);
         button.setMinHeight(Region.USE_PREF_SIZE);
+        button.visibleProperty().bind(book.editModeProperty());
+        button.managedProperty().bind(button.visibleProperty());
+        button.disableProperty().bind(book.editModeProperty().not());
         button.setOnAction(event -> action.run());
         return button;
     }
@@ -158,6 +176,12 @@ final class SidebarView extends VBox {
         TextField name = new TextField();
         name.textProperty().bindBidirectional(page.nameProperty());
         EditorLimits.name(name);
+        name.textProperty()
+                .addListener(
+                        (obs, old, value) -> {
+                            if (buttons.get(page) == button)
+                                book.history().rename(page, old, value);
+                        });
         name.setOnAction(e -> book.setEditMode(false));
         name.setOnMouseClicked(e -> select(page));
         HBox.setHgrow(name, Priority.ALWAYS);
@@ -193,11 +217,79 @@ final class SidebarView extends VBox {
         row.setMinHeight(40);
         share.visibleProperty().bind(row.hoverProperty());
         share.managedProperty().bind(share.visibleProperty());
-        rows.getChildren().add(row);
+        installReordering(page, button, row);
+        rows.getChildren().add(book.getPages().indexOf(page), row);
         buttons.put(page, button);
     }
 
-    private void select(Page page) {
+    /** Only the page button starts a local drag. The whole row accepts the drop. */
+    private void installReordering(Page page, Button button, HBox row) {
+        button.setOnDragDetected(
+                event -> {
+                    if (book.getEditMode() || !event.isPrimaryButtonDown()) return;
+                    Dragboard board = button.startDragAndDrop(TransferMode.MOVE);
+                    ClipboardContent content = new ClipboardContent();
+                    content.put(PAGE_MOVE, "move");
+                    board.setContent(content);
+                    board.setDragView(button.snapshot(null, null), event.getX(), event.getY());
+                    dragging = page;
+                    button.disarm();
+                    event.consume();
+                });
+        row.setOnDragOver(
+                event -> {
+                    if (!localDrag(event)) return;
+                    event.acceptTransferModes(TransferMode.MOVE);
+                    if (indicator != row) clearIndicator();
+                    indicator = row;
+                    boolean before = event.getY() < row.getHeight() / 2;
+                    row.getStyleClass().removeAll("drop-before", "drop-after");
+                    row.getStyleClass().add(before ? "drop-before" : "drop-after");
+                    // Scroll near either edge so offscreen destinations can be reached in one drag.
+                    double y = scroll.sceneToLocal(event.getSceneX(), event.getSceneY()).getY();
+                    double height = scroll.getViewportBounds().getHeight();
+                    double overflow = rows.getHeight() - height;
+                    if (overflow > 0 && (y < 18 || y > height - 18))
+                        scroll.setVvalue(
+                                Math.clamp(
+                                        scroll.getVvalue() + (y < 18 ? -6 : 6) / overflow, 0, 1));
+                    event.consume();
+                });
+        row.setOnDragExited(
+                event -> {
+                    if (indicator == row) clearIndicator();
+                });
+        row.setOnDragDropped(
+                event -> {
+                    if (!localDrag(event)) return;
+                    int gap =
+                            book.getPages().indexOf(page)
+                                    + (event.getY() < row.getHeight() / 2 ? 0 : 1);
+                    clearIndicator();
+                    event.setDropCompleted(book.movePage(dragging, gap));
+                    event.consume();
+                });
+        button.setOnDragDone(
+                event -> {
+                    clearIndicator();
+                    dragging = null;
+                });
+    }
+
+    private static final DataFormat PAGE_MOVE = new DataFormat("application/x-irlquestbook-page");
+
+    private boolean localDrag(DragEvent event) {
+        return dragging != null
+                && !book.getEditMode()
+                && event.getGestureSource() == buttons.get(dragging);
+    }
+
+    private void clearIndicator() {
+        if (indicator != null) indicator.getStyleClass().removeAll("drop-before", "drop-after");
+        indicator = null;
+    }
+
+    void select(Page page) {
         if (buttons.containsKey(selected)) buttons.get(selected).getStyleClass().remove("selected");
         selected = page;
         if (page != null) buttons.get(page).getStyleClass().add("selected");

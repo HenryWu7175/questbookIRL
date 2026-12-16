@@ -26,7 +26,12 @@ public final class QuestDetailView extends StackPane {
         maxHeightProperty().bind(root.heightProperty().multiply(.9));
         Button exit = new Button("X");
         exit.getStyleClass().addAll("close-btn", "clickable");
-        exit.setOnAction(e -> close.run());
+        Runnable commit = book.history().beginDetails(page, quest);
+        exit.setOnAction(
+                e -> {
+                    commit.run();
+                    close.run();
+                });
         StackPane.setAlignment(exit, Pos.TOP_RIGHT);
         getChildren().addAll(content, exit);
         showQuest(quest);

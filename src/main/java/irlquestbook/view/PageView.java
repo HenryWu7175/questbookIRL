@@ -9,15 +9,15 @@ import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
 import javafx.geometry.Point2D;
+import javafx.geometry.Side;
 import javafx.scene.Cursor;
 import javafx.scene.Group;
-import javafx.scene.control.Button;
-import javafx.scene.control.ContextMenu;
-import javafx.scene.control.Label;
-import javafx.scene.control.MenuItem;
-import javafx.scene.control.Tooltip;
+import javafx.scene.Node;
+import javafx.scene.control.*;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
@@ -68,6 +68,7 @@ final class PageView extends Pane {
     private List<Quest> highlighted = List.of();
     private Point2D linePress;
     private boolean lineMoved;
+    private Runnable finishMove;
 
     private final Page page;
     private final QuestBook book;
@@ -87,7 +88,13 @@ final class PageView extends Pane {
 
     private Point2D press;
     private Point2D initialOffset;
-    private boolean panning;
+    private final Rectangle box = new Rectangle();
+    private static final PseudoClass SELECTED = PseudoClass.getPseudoClass("selected");
+    private final Set<Quest> selection = new LinkedHashSet<>();
+    private Point2D panStart;
+    private long pressedAt;
+    private boolean suppressPopup;
+    private ContextMenuEvent deferredMenu;
     private final Label tooltip = new Label();
     private final Map<Quest, QuestView> nodes = new HashMap<>();
     private final Map<Edge, Connector> lines = new HashMap<>();
@@ -124,6 +131,7 @@ final class PageView extends Pane {
         controls.setManaged(false);
         controls.getChildren()
                 .addAll(
+                        zoomMenu(),
                         mapButton(
                                 "Focus nearest questline",
                                 "Auto-position camera\nCenter and fit the nearest questline.",
@@ -142,10 +150,14 @@ final class PageView extends Pane {
         notice.setVisible(false);
         notice.getStyleClass().add("quest-tooltip");
         hideNotice.setOnFinished(e -> notice.setVisible(false));
-        getChildren().addAll(tooltip, controls, legend, notice);
+        box.setManaged(false);
+        box.setMouseTransparent(true);
+        box.setVisible(false);
+        box.getStyleClass().add("selection-box");
+        getChildren().addAll(box, tooltip, controls, legend, notice);
         addEventFilter(MouseEvent.MOUSE_MOVED, e -> pointer = new Point2D(e.getX(), e.getY()));
         setOnMouseExited(e -> pointer = null);
-        installPanGestures();
+        installMapGestures();
         addEventFilter(
                 MouseEvent.MOUSE_PRESSED,
                 event -> {
@@ -175,25 +187,25 @@ final class PageView extends Pane {
         book.toolProperty().addListener(toolListener);
     }
 
-    /** Copy the current hover selection, independently of future edits or page changes. */
+    /** An explicit box selection takes precedence over a hovered marker or connector. */
     Optional<Copy> copySelection() {
-        List<Quest> selected = hovered == null ? highlighted : List.of(hovered);
+        List<Quest> selected =
+                !selection.isEmpty()
+                        ? List.copyOf(selection)
+                        : hovered == null ? highlighted : List.of(hovered);
         if (selected.isEmpty()) {
             notifyUser("Hover over a quest or connector to copy");
             return Optional.empty();
         }
         Quest first = selected.getFirst();
         Point2D anchor =
-                selected.size() == 1 || pointer == null
+                selected.size() == 1 || pointer == null || !selection.isEmpty()
                         ? new Point2D(
                                 first.getX() + QuestView.SIZE / 2,
                                 first.getY() + QuestView.SIZE / 2)
                         : content.parentToLocal(pointer);
         previousPaste = null;
-        notifyUser(
-                selected.size() == 1
-                        ? "Quest copied"
-                        : "Questline copied (" + selected.size() + " quests)");
+        notifyUser(selected.size() == 1 ? "Quest copied" : selected.size() + " quests copied");
         return Optional.of(
                 new Copy(PageTemplate.copy(page.getName(), selected), anchor, selected.size()));
     }
@@ -217,12 +229,14 @@ final class PageView extends Pane {
         Point2D delta = destination.subtract(copy.anchor()).add(0, repeats * (QuestView.SIZE + 14));
         cancelConnection();
         try {
-            copy.template().paste(page, delta.getX(), delta.getY());
+            book.history()
+                    .editMap(page, () -> copy.template().paste(page, delta.getX(), delta.getY()));
         } catch (IllegalArgumentException invalid) {
             notifyUser(invalid.getMessage());
             return;
         }
-        notifyUser(copy.size() == 1 ? "Quest pasted" : "Questline pasted");
+        clearSelection();
+        notifyUser(copy.size() == 1 ? "Quest pasted" : copy.size() + " quests pasted");
     }
 
     private boolean hasRoom(int count) {
@@ -294,6 +308,39 @@ final class PageView extends Pane {
         return button;
     }
 
+    private MenuButton zoomMenu() {
+        MenuButton menu = new MenuButton();
+        menu.setAccessibleText("Page zoom");
+        menu.setPopupSide(Side.TOP);
+        menu.getStyleClass().addAll("edit-toggle", "clickable", "zoom-menu");
+        menu.setPrefSize(78, 40);
+        menu.textProperty()
+                .bind(
+                        Bindings.createStringBinding(
+                                () -> Math.round(zoom.getX() * 100) + "%", zoom.xProperty()));
+        Tooltip hint = new Tooltip("Page zoom\nChoose a percentage or scroll over the map.");
+        hint.getStyleClass().add("quest-tooltip");
+        hint.setShowDelay(Duration.millis(250));
+        menu.setTooltip(hint);
+        for (int percent = 50; percent <= 200; percent += 25) {
+            double scale = percent / 100.0;
+            MenuItem item = new MenuItem(percent + "%");
+            item.setOnAction(e -> zoomAt(scale, getWidth() / 2, getHeight() / 2));
+            menu.getItems().add(item);
+        }
+        return menu;
+    }
+
+    /** Preserve the map point beneath the mouse or the center of the viewport. */
+    private void zoomAt(double scale, double x, double y) {
+        Point2D anchor = content.parentToLocal(x, y);
+        zoom.setX(scale);
+        zoom.setY(scale);
+        content.setTranslateX(x - anchor.getX() * scale);
+        content.setTranslateY(y - anchor.getY() * scale);
+        tooltip.setVisible(false);
+    }
+
     private void focusNearest() {
         Point2D center = content.parentToLocal(getWidth() / 2, getHeight() / 2);
         frame(new QuestlineLayout(page).nearest(center));
@@ -302,7 +349,7 @@ final class PageView extends Pane {
     /** Rearrange the quests without changing the user's current pan or zoom. */
     private void formatPage() {
         cancelConnection();
-        new QuestlineLayout(page).format();
+        book.history().editMap(page, () -> new QuestlineLayout(page).format());
     }
 
     /** Center the requested markers with room for the toolbar and bottom controls. */
@@ -325,42 +372,178 @@ final class PageView extends Pane {
         tooltip.setVisible(false);
     }
 
-    /** Dragging empty space moves the camera. A short click still belongs to the create tool. */
-    private void installPanGestures() {
+    /** Restrict map gestures to empty space, markers and connectors, excluding fixed overlays. */
+    private boolean onMap(Object target) {
+        if (target == this) return true;
+        for (Node node = (Node) target; node != null && node != this; node = node.getParent())
+            if (node == content) return true;
+        return false;
+    }
+
+    private void installMapGestures() {
+        addEventFilter(
+                ScrollEvent.SCROLL,
+                e -> {
+                    if (!onMap(e.getTarget()) || e.getDeltaY() == 0 || e.isInertia()) return;
+                    if (press == null && panStart == null && linePress == null) {
+                        double step = zoom.getX() * 4;
+                        double next =
+                                e.getDeltaY() > 0 ? Math.floor(step) + 1 : Math.ceil(step) - 1;
+                        zoomAt(Math.clamp(next / 4, .5, 2), e.getX(), e.getY());
+                    }
+                    e.consume();
+                });
+        // Some systems request a context menu on press, others on release.
+        addEventFilter(
+                ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                e -> {
+                    if (!e.isKeyboardTrigger() && onMap(e.getTarget())) {
+                        if (panStart != null) {
+                            deferredMenu = e.copyFor(e.getSource(), e.getTarget());
+                            e.consume();
+                        } else if (suppressPopup) e.consume();
+                    }
+                });
+        addEventFilter(
+                MouseEvent.MOUSE_PRESSED,
+                e -> {
+                    if (!onMap(e.getTarget()) || e.getButton() != MouseButton.SECONDARY) return;
+                    dismissMenu();
+                    requestFocus();
+                    panStart = new Point2D(e.getX(), e.getY());
+                    initialOffset = new Point2D(content.getTranslateX(), content.getTranslateY());
+                    pressedAt = System.nanoTime();
+                    suppressPopup = false;
+                    deferredMenu = null;
+                    tooltip.setVisible(false);
+                });
+        addEventFilter(
+                MouseEvent.MOUSE_DRAGGED,
+                e -> {
+                    if (panStart == null) return;
+                    Point2D delta = new Point2D(e.getX(), e.getY()).subtract(panStart);
+                    if (suppressPopup || delta.magnitude() >= QuestView.THRESHOLD) {
+                        suppressPopup = true;
+                        setCursor(Cursor.CLOSED_HAND);
+                        content.setTranslateX(initialOffset.getX() + delta.getX());
+                        content.setTranslateY(initialOffset.getY() + delta.getY());
+                    }
+                    e.consume();
+                });
+        addEventFilter(
+                MouseEvent.MOUSE_RELEASED,
+                e -> {
+                    if (panStart == null || e.getButton() != MouseButton.SECONDARY) return;
+                    suppressPopup |=
+                            System.nanoTime() - pressedAt >= 350_000_000L
+                                    || panStart.distance(e.getX(), e.getY()) >= QuestView.THRESHOLD;
+                    panStart = null;
+                    setCursor(null);
+                    if (!suppressPopup && deferredMenu != null) {
+                        ((Node) deferredMenu.getTarget()).fireEvent(deferredMenu);
+                        suppressPopup = true;
+                    }
+                    deferredMenu = null;
+                });
         setOnMousePressed(
                 e -> {
                     if (e.getTarget() != this || e.getButton() != MouseButton.PRIMARY) return;
+                    clearSelection();
                     press = new Point2D(e.getX(), e.getY());
-                    initialOffset = new Point2D(content.getTranslateX(), content.getTranslateY());
-                    panning = false;
                     requestFocus();
                 });
         setOnMouseDragged(
                 e -> {
-                    if (press == null) return;
-                    Point2D delta = new Point2D(e.getX(), e.getY()).subtract(press);
-                    if (!panning && delta.magnitude() < QuestView.THRESHOLD) return;
-                    panning = true;
-                    setCursor(Cursor.CLOSED_HAND);
-                    tooltip.setVisible(false);
-                    content.setTranslateX(initialOffset.getX() + delta.getX());
-                    content.setTranslateY(initialOffset.getY() + delta.getY());
+                    if (press == null
+                            || (!box.isVisible()
+                                    && press.distance(e.getX(), e.getY()) < QuestView.THRESHOLD))
+                        return;
+                    box.setVisible(true);
+                    box.setX(Math.min(press.getX(), e.getX()));
+                    box.setY(Math.min(press.getY(), e.getY()));
+                    box.setWidth(Math.abs(press.getX() - e.getX()));
+                    box.setHeight(Math.abs(press.getY() - e.getY()));
+                    nodes.forEach(
+                            (q, node) -> {
+                                Point2D center =
+                                        content.localToParent(
+                                                q.getX() + QuestView.SIZE / 2,
+                                                q.getY() + QuestView.SIZE / 2);
+                                boolean inside = box.contains(center);
+                                if (inside) selection.add(q);
+                                else selection.remove(q);
+                                node.pseudoClassStateChanged(SELECTED, inside);
+                            });
                 });
         setOnMouseReleased(
                 e -> {
                     if (press == null || e.getButton() != MouseButton.PRIMARY) return;
                     boolean click =
-                            !panning && press.distance(e.getX(), e.getY()) < QuestView.THRESHOLD;
+                            !box.isVisible()
+                                    && press.distance(e.getX(), e.getY()) < QuestView.THRESHOLD;
                     press = null;
-                    setCursor(null);
+                    box.setVisible(false);
                     if (click
                             && book.getEditMode()
                             && book.getTool() == Tool.CREATE
                             && hasRoom(1)) {
                         Point2D location = boundedPosition(e.getX(), e.getY());
-                        page.createQuest(location.getX(), location.getY());
+                        book.history()
+                                .editMap(
+                                        page,
+                                        () -> page.createQuest(location.getX(), location.getY()));
                     }
                 });
+    }
+
+    void clearSelection() {
+        selection.forEach(q -> nodes.get(q).pseudoClassStateChanged(SELECTED, false));
+        selection.clear();
+        press = null;
+        box.setVisible(false);
+    }
+
+    void beginMarkerDrag(Quest q) {
+        requestFocus();
+        if (!selection.contains(q) && book.getTool() != Tool.CONNECT) clearSelection();
+    }
+
+    /** Move the selection rigidly in map coordinates, even at fractional zoom. */
+    void moveMarker(Quest q, Point2D position) {
+        if (finishMove == null) finishMove = book.history().beginMap(page);
+        double dx = position.getX() - q.getX(), dy = position.getY() - q.getY();
+        if (selection.contains(q))
+            for (Quest other : selection) {
+                if (other == q) continue;
+                other.xProperty().set(other.getX() + dx);
+                other.yProperty().set(other.getY() + dy);
+            }
+        q.xProperty().set(position.getX());
+        q.yProperty().set(position.getY());
+    }
+
+    boolean moving() {
+        return finishMove != null || linePress != null;
+    }
+
+    /** Record one movement regardless of how many drag events or selected nodes it involved. */
+    void finishMove() {
+        if (finishMove != null) finishMove.run();
+        finishMove = null;
+    }
+
+    void deleteSelection() {
+        if (selection.isEmpty()) return;
+        Alert confirm =
+                new Alert(
+                        Alert.AlertType.CONFIRMATION,
+                        "Delete selected quests (" + selection.size() + ") and their connections?",
+                        ButtonType.CANCEL,
+                        ButtonType.OK);
+        confirm.initOwner(getScene().getWindow());
+        confirm.setHeaderText("Delete selection");
+        if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK)
+            book.history().editMap(page, () -> List.copyOf(selection).forEach(page::removeQuest));
     }
 
     /** Clamp in viewport space, then convert to the map coordinates stored in the save. */
@@ -415,6 +598,7 @@ final class PageView extends Pane {
 
     private void removeNode(Quest q) {
         if (hovered == q) hovered = null;
+        selection.remove(q);
         clearLineGesture();
         if (pending == q) cancelConnection();
         q.getPrereqs().removeListener(edgeListeners.remove(q));
@@ -441,6 +625,7 @@ final class PageView extends Pane {
                 e -> {
                     if (e.getButton() != MouseButton.PRIMARY) return;
                     if (highlighted.isEmpty()) highlightLine(source);
+                    requestFocus();
                     linePress = new Point2D(e.getSceneX(), e.getSceneY());
                     for (Quest q : highlighted) dragOrigins.put(q, new Point2D(q.getX(), q.getY()));
                     line.setCursor(Cursor.CLOSED_HAND);
@@ -455,11 +640,13 @@ final class PageView extends Pane {
                                     && linePress.distance(e.getSceneX(), e.getSceneY())
                                             < QuestView.THRESHOLD;
                     line.setCursor(Cursor.OPEN_HAND);
+                    finishMove();
                     linePress = null;
                     lineMoved = false;
                     dragOrigins.clear();
                     if (!line.isHover()) clearLineGesture();
-                    if (click && book.getTool() == Tool.DELETE) page.disconnect(source, dest);
+                    if (click && book.getTool() == Tool.DELETE)
+                        book.history().editMap(page, () -> page.disconnect(source, dest));
                     e.consume();
                 });
         lines.put(new Edge(source, dest), connector);
@@ -491,6 +678,7 @@ final class PageView extends Pane {
         if (linePress == null) return;
         Point2D delta = new Point2D(event.getSceneX(), event.getSceneY()).subtract(linePress);
         if (!lineMoved && delta.magnitude() < QuestView.THRESHOLD) return;
+        if (!lineMoved) finishMove = book.history().beginMap(page);
         lineMoved = true;
         Point2D offset = delta.multiply(1 / zoom.getX());
         dragOrigins.forEach(
@@ -513,7 +701,10 @@ final class PageView extends Pane {
         switch (book.getTool()) {
             case NORMAL -> open.accept(q);
             case CREATE -> {} // Empty canvas clicks create nodes.
-            case DELETE -> page.removeQuest(q);
+            case DELETE -> {
+                if (selection.contains(q)) deleteSelection();
+                else book.history().editMap(page, () -> page.removeQuest(q));
+            }
             case CONNECT -> {
                 if (pending == null) {
                     pending = q;
@@ -524,7 +715,7 @@ final class PageView extends Pane {
                                 "A quest can have up to "
                                         + Quest.MAX_PREREQUISITES
                                         + " prerequisites");
-                    else page.connect(pending, q);
+                    else book.history().editMap(page, () -> page.connect(pending, q));
                     cancelConnection();
                 }
             }
