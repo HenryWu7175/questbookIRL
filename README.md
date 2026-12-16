@@ -25,7 +25,11 @@ Open **myquests** and click the red square. Follow the four connected quests to 
 
 New books include the walkthrough. The first time you open a version 1 save, the app reuses an empty default page or adds one if missing. It leaves a populated default page alone. The next save uses version 2, so older builds cannot open it. You can delete the examples without them returning.
 
+When a quest leads directly to one other quest, **Next quest** opens it in the same panel. You can preview locked quests without completing anything. At a fork, close the panel to choose a path on the map.
+
 ## Create your first quest
+
+Drag empty space to pan in any direction, with or without edit mode. Press **Home** to return to the original view. Each page remembers its view until you close the app. Panning never moves the saved quests. With the plus tool, click to create a quest or drag to pan.
 
 1. Select the pencil to edit. Choose the plus tool and click empty space to add a quest.
 2. Choose the pointer. Click the quest to edit its name, description, tasks or rewards. Drag it to move it.

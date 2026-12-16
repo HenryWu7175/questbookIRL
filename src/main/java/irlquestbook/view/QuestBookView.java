@@ -12,7 +12,7 @@ import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
 import java.util.*;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /** Lazily constructs page canvases and keeps the editor controls above the active one. */
 public final class QuestBookView extends BorderPane {
@@ -20,9 +20,9 @@ public final class QuestBookView extends BorderPane {
     private final StackPane canvas = new StackPane();
     private PageView current;
     private final QuestBook book;
-    private final Consumer<Quest> open;
+    private final BiConsumer<Page, Quest> open;
 
-    public QuestBookView(QuestBook book, Consumer<Quest> open) {
+    public QuestBookView(QuestBook book, BiConsumer<Page, Quest> open) {
         this.book = book;
         this.open = open;
         setCenter(canvas);
@@ -66,6 +66,12 @@ public final class QuestBookView extends BorderPane {
                 e -> {
                     if (e.getCode() == KeyCode.ESCAPE && current != null)
                         current.cancelConnection();
+                    if (e.getCode() == KeyCode.HOME
+                            && current != null
+                            && !(e.getTarget() instanceof TextInputControl)) {
+                        current.resetPan();
+                        e.consume();
+                    }
                 });
     }
 
@@ -81,7 +87,10 @@ public final class QuestBookView extends BorderPane {
             canvas.getChildren().remove(current);
         }
         current =
-                page == null ? null : pages.computeIfAbsent(page, p -> new PageView(p, book, open));
+                page == null
+                        ? null
+                        : pages.computeIfAbsent(
+                                page, p -> new PageView(p, book, q -> open.accept(p, q)));
         if (current != null) canvas.getChildren().add(0, current);
     }
 }

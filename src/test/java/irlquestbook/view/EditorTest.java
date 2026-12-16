@@ -10,7 +10,6 @@ import javafx.scene.*;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.scene.layout.*;
-import javafx.scene.shape.Line;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.*;
@@ -23,6 +22,52 @@ import java.util.concurrent.*;
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
     @Test
+    void nextQuestFollowsOnlyUnambiguousOutgoingEdges() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest first = page.createQuest(0, 0);
+                    Quest middle = page.createQuest(50, 0);
+                    Quest last = page.createQuest(100, 0);
+                    middle.nameProperty().set("Middle");
+                    last.nameProperty().set("Last");
+                    page.connect(first, middle);
+                    page.connect(middle, last);
+                    StackPane root = new StackPane();
+                    new Scene(root, 900, 600);
+                    QuestDetailView panel =
+                            new QuestDetailView(
+                                    root, page, first, book, () -> root.getChildren().clear());
+                    root.getChildren().add(panel);
+                    button(panel, "Next quest").fire();
+                    assertEquals("Middle", ((Label) panel.lookup(".detail-name")).getText());
+                    assertTrue(button(panel, "Complete quest").isDisabled());
+                    assertFalse(first.isCompleted());
+                    button(panel, "Next quest").fire();
+                    assertEquals("Last", ((Label) panel.lookup(".detail-name")).getText());
+                    assertNoNextButton(panel);
+                    button(panel, "X").fire();
+                    assertTrue(root.getChildren().isEmpty());
+
+                    page.connect(first, last);
+                    assertNoNextButton(new QuestDetailView(root, page, first, book, () -> {}));
+                    book.setEditMode(true);
+                    assertNoNextButton(new QuestDetailView(root, page, middle, book, () -> {}));
+                    return null;
+                });
+    }
+
+    private static void assertNoNextButton(Parent panel) {
+        assertFalse(
+                panel.lookupAll(".button").stream()
+                        .anyMatch(
+                                node ->
+                                        node instanceof Button b
+                                                && "Next quest".equals(b.getText())));
+    }
+
+    @Test
     void rewardlessQuestTurnsGreenWithoutOfferingClaim() throws Exception {
         onFx(
                 () -> {
@@ -34,7 +79,7 @@ class EditorTest {
                     scene.getStylesheets()
                             .add(getClass().getResource("/style.css").toExternalForm());
                     PageView map = new PageView(page, book, q -> {});
-                    QuestDetailView panel = new QuestDetailView(root, first, book, () -> {});
+                    QuestDetailView panel = new QuestDetailView(root, page, first, book, () -> {});
                     root.getChildren().addAll(map, panel);
                     root.applyCss();
                     root.layout();
@@ -48,7 +93,7 @@ class EditorTest {
                             green.getBackground().getFills().getFirst().getFill());
                     assertNull(panel.lookup(".reward-box"));
                     book.setEditMode(true);
-                    QuestDetailView editor = new QuestDetailView(root, first, book, () -> {});
+                    QuestDetailView editor = new QuestDetailView(root, page, first, book, () -> {});
                     assertTrue(button(editor, "Add reward").isVisible());
                     map.dispose();
                     return null;
@@ -61,7 +106,7 @@ class EditorTest {
                 () -> {
                     QuestBook book = new QuestBook();
                     for (int i = 0; i < 100; i++) book.addPage().setName("Page " + i);
-                    QuestBookView view = new QuestBookView(book, q -> {});
+                    QuestBookView view = new QuestBookView(book, (page, q) -> {});
                     new Scene(view, 900, 600);
                     view.applyCss();
                     assertEquals(1, view.cachedPageCount());
@@ -96,12 +141,16 @@ class EditorTest {
     }
 
     private static MouseEvent mouse(javafx.event.EventType<MouseEvent> type, double x) {
+        return mouse(type, x, 10);
+    }
+
+    private static MouseEvent mouse(javafx.event.EventType<MouseEvent> type, double x, double y) {
         return new MouseEvent(
                 type,
                 x,
-                10,
+                y,
                 x,
-                10,
+                y,
                 MouseButton.PRIMARY,
                 1,
                 false,
@@ -123,6 +172,54 @@ class EditorTest {
     }
 
     @Test
+    void panInBothModesPreservesMapAndConvertsEditorCoordinates() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest a = page.createQuest(50, 60);
+                    Quest b = page.createQuest(150, 80);
+                    page.connect(a, b);
+                    PageView view = new PageView(page, book, q -> fail("Dragging opened a quest"));
+                    new Scene(view, 300, 200);
+                    view.applyCss();
+                    view.layout();
+                    Node first = view.lookup(".quest");
+                    Node line = view.lookup("Line");
+                    assertNotNull(line);
+                    BookData before = BookData.capture(book);
+                    view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 100, 100));
+                    view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 130, 80));
+                    view.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 130, 80));
+                    assertEquals(80, first.localToScene(0, 0).getX());
+                    assertEquals(40, first.localToScene(0, 0).getY());
+                    assertEquals(first.localToScene(15, 15), line.localToScene(65, 75));
+                    book.setEditMode(true);
+                    book.setTool(Tool.CREATE);
+                    view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 10, 10));
+                    view.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 80, 80));
+                    view.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 80, 80));
+                    assertEquals(before, BookData.capture(book));
+                    assertEquals(150, first.localToScene(0, 0).getX());
+                    assertEquals(110, first.localToScene(0, 0).getY());
+                    click(view);
+                    Quest created = page.getQuests().getLast();
+                    assertEquals(-90, created.getX());
+                    assertEquals(-40, created.getY());
+                    book.setTool(Tool.NORMAL);
+                    first.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 150, 110));
+                    first.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 180, 130));
+                    first.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 180, 130));
+                    assertEquals(80, a.getX());
+                    assertEquals(80, a.getY());
+                    view.resetPan();
+                    assertEquals(80, first.localToScene(0, 0).getX());
+                    view.dispose();
+                    return null;
+                });
+    }
+
+    @Test
     void cancelsDeletedSourceAndTracksEdges() throws Exception {
         onFx(
                 () -> {
@@ -131,7 +228,8 @@ class EditorTest {
                     Quest a = p.createQuest(10, 10), b = p.createQuest(80, 10);
                     PageView view = new PageView(p, book, q -> {});
                     view.resize(300, 200);
-                    Node first = view.getChildren().get(1), second = view.getChildren().get(2);
+                    var markers = view.lookupAll(".quest").stream().toList();
+                    Node first = markers.get(0), second = markers.get(1);
                     first.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 10));
                     first.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 800));
                     first.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 800));
@@ -144,8 +242,7 @@ class EditorTest {
                     book.setTool(Tool.CONNECT);
                     click(first);
                     click(second);
-                    assertEquals(
-                            1, view.getChildren().stream().filter(Line.class::isInstance).count());
+                    assertEquals(1, view.lookupAll("Line").size());
                     click(first);
                     book.setTool(Tool.DELETE);
                     click(first);
@@ -153,7 +250,7 @@ class EditorTest {
                     click(second);
                     assertTrue(b.getPrereqs().isEmpty());
                     assertTrue(second.getStyleClass().contains("connect-pending"));
-                    assertFalse(view.getChildren().stream().anyMatch(Line.class::isInstance));
+                    assertNull(view.lookup("Line"));
                     book.setEditMode(false);
                     assertFalse(second.getStyleClass().contains("connect-pending"));
                     view.dispose();
@@ -171,7 +268,9 @@ class EditorTest {
                     q.addReward(new XP("Second", 20, false));
                     StackPane root = new StackPane();
                     new Scene(root, 900, 600);
-                    QuestDetailView panel = new QuestDetailView(root, q, book, () -> {});
+                    QuestDetailView panel =
+                            new QuestDetailView(
+                                    root, book.getPages().getFirst(), q, book, () -> {});
                     root.getChildren().add(panel);
                     root.applyCss();
                     root.layout();

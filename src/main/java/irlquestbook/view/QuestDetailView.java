@@ -10,29 +10,48 @@ import javafx.scene.layout.*;
  * Modal quest panel. Editing and progression are separate modes for the lifetime of the overlay.
  */
 public final class QuestDetailView extends StackPane {
-    private final Quest quest;
+    private final Page page;
+    private final HBox content = new HBox();
+    private Quest quest;
     private final UserProfile user;
     private final boolean editing;
 
-    public QuestDetailView(StackPane root, Quest quest, QuestBook book, Runnable close) {
-        this.quest = quest;
+    public QuestDetailView(StackPane root, Page page, Quest quest, QuestBook book, Runnable close) {
+        this.page = page;
         user = book.getProfile();
         editing = book.getEditMode();
         getStyleClass().add("quest-detail");
         maxWidthProperty().bind(root.widthProperty().multiply(.9));
         maxHeightProperty().bind(root.heightProperty().multiply(.9));
-        VBox left = information();
-        if (editing || !quest.getRewards().isEmpty()) left.getChildren().add(rewards());
-        left.getStyleClass().addAll("panel", "l-panel");
-        VBox right = tasks();
-        right.getStyleClass().add("panel");
-        left.prefWidthProperty().bind(widthProperty().divide(2));
-        right.prefWidthProperty().bind(widthProperty().divide(2));
         Button exit = new Button("X");
         exit.getStyleClass().addAll("close-btn", "clickable");
         exit.setOnAction(e -> close.run());
         StackPane.setAlignment(exit, Pos.TOP_RIGHT);
-        getChildren().addAll(new HBox(left, right), exit);
+        getChildren().addAll(content, exit);
+        showQuest(quest);
+    }
+
+    /** Replace the contents of the same overlay without changing progress or unlocking quests. */
+    private void showQuest(Quest selected) {
+        quest = selected;
+        VBox left = information();
+        if (editing || !quest.getRewards().isEmpty()) left.getChildren().add(rewards());
+        left.getStyleClass().addAll("panel", "l-panel");
+        VBox right = tasks();
+        if (!editing) {
+            page.nextQuest(quest)
+                    .ifPresent(
+                            next -> {
+                                Button advance = button("Next quest", () -> showQuest(next));
+                                advance.setTooltip(new Tooltip(next.getName()));
+                                advance.setMaxWidth(Double.MAX_VALUE);
+                                right.getChildren().add(advance);
+                            });
+        }
+        right.getStyleClass().add("panel");
+        left.prefWidthProperty().bind(widthProperty().divide(2));
+        right.prefWidthProperty().bind(widthProperty().divide(2));
+        content.getChildren().setAll(left, right);
     }
 
     /** Build only the controls needed by the current mode to avoid hidden editor bindings. */

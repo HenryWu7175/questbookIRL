@@ -14,14 +14,15 @@ import java.util.Locale;
  * A quest marker. A primary-button press becomes a drag only after passing the movement threshold.
  */
 final class QuestView extends StackPane {
-    private static final double SIZE = 30, THRESHOLD = 5;
+    private static final double SIZE = 30;
+    static final double THRESHOLD = 5;
     private final Quest quest;
     private final ChangeListener<QuestState> listener = (obs, old, state) -> styleState(state);
     private Point2D start;
-    private double originX, originY;
+    private Point2D origin;
     private boolean moved;
 
-    QuestView(Quest quest, QuestBook book, Label tooltip, Runnable click) {
+    QuestView(Quest quest, QuestBook book, PageView viewport, Label tooltip, Runnable click) {
         this.quest = quest;
         setPrefSize(SIZE, SIZE);
         setMinSize(USE_PREF_SIZE, USE_PREF_SIZE);
@@ -37,8 +38,7 @@ final class QuestView extends StackPane {
                     start = new Point2D(e.getSceneX(), e.getSceneY());
                     moved = false;
                     tooltip.setVisible(false);
-                    originX = quest.getX();
-                    originY = quest.getY();
+                    origin = getParent().localToParent(quest.getX(), quest.getY());
                 });
         setOnMouseDragged(
                 e -> {
@@ -46,16 +46,11 @@ final class QuestView extends StackPane {
                     Point2D delta = new Point2D(e.getSceneX(), e.getSceneY()).subtract(start);
                     moved |= delta.magnitude() >= THRESHOLD;
                     if (!moved || !book.getEditMode() || book.getTool() != Tool.NORMAL) return;
-                    quest.xProperty()
-                            .set(
-                                    bound(
-                                            originX + delta.getX(),
-                                            getParent().getLayoutBounds().getWidth()));
-                    quest.yProperty()
-                            .set(
-                                    bound(
-                                            originY + delta.getY(),
-                                            getParent().getLayoutBounds().getHeight()));
+                    Point2D position =
+                            viewport.boundedPosition(
+                                    origin.getX() + delta.getX(), origin.getY() + delta.getY());
+                    quest.xProperty().set(position.getX());
+                    quest.yProperty().set(position.getY());
                 });
         setOnMouseReleased(
                 e -> {

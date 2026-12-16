@@ -47,12 +47,16 @@ public final class App extends Application {
         QuestBookView view =
                 new QuestBookView(
                         book,
-                        q -> {
+                        (page, q) -> {
                             Region scrim = new Region();
                             scrim.setStyle("-fx-background-color: rgba(0,0,0,0.4);");
                             QuestDetailView details =
                                     new QuestDetailView(
-                                            root, q, book, () -> overlay.getChildren().clear());
+                                            root,
+                                            page,
+                                            q,
+                                            book,
+                                            () -> overlay.getChildren().clear());
                             overlay.getChildren().setAll(scrim, details);
                         });
         view.disableProperty()

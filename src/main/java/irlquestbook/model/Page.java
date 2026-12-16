@@ -27,6 +27,17 @@ public final class Page {
         return view;
     }
 
+    /** Incoming prerequisites do not count as onward paths. A fork requires a map choice. */
+    public Optional<Quest> nextQuest(Quest current) {
+        Quest next = null;
+        for (Quest candidate : quests) {
+            if (!candidate.getPrereqs().contains(current)) continue;
+            if (next != null) return Optional.empty();
+            next = candidate;
+        }
+        return Optional.ofNullable(next);
+    }
+
     public Quest createQuest(double x, double y) {
         return restoreQuest(UUID.randomUUID(), "New Quest", "", x, y, false);
     }

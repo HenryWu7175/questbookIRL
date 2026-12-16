@@ -4,9 +4,14 @@ import irlquestbook.model.*;
 
 import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
+import javafx.geometry.Point2D;
+import javafx.scene.Cursor;
+import javafx.scene.Group;
 import javafx.scene.control.Label;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.Pane;
 import javafx.scene.shape.Line;
+import javafx.scene.shape.Rectangle;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -18,6 +23,10 @@ final class PageView extends Pane {
     private final Page page;
     private final QuestBook book;
     private final Consumer<Quest> open;
+    private final Group content = new Group();
+    private Point2D press;
+    private Point2D initialOffset;
+    private boolean panning;
     private final Label tooltip = new Label();
     private final Map<Quest, QuestView> nodes = new HashMap<>();
     private final Map<Edge, Line> lines = new HashMap<>();
@@ -37,20 +46,19 @@ final class PageView extends Pane {
         this.book = book;
         this.open = open;
         getStyleClass().add("page");
+        Rectangle viewport = new Rectangle();
+        viewport.widthProperty().bind(widthProperty());
+        viewport.heightProperty().bind(heightProperty());
+        setClip(viewport);
+        // The map can extend beyond the viewport without changing the surrounding layout.
+        content.setManaged(false);
+        content.setPickOnBounds(false);
+        getChildren().add(content);
         tooltip.getStyleClass().add("quest-tooltip");
         tooltip.setMouseTransparent(true);
         tooltip.setVisible(false);
-        getChildren().add(tooltip);
-        setOnMouseClicked(
-                e -> {
-                    if (book.getEditMode()
-                            && book.getTool() == Tool.CREATE
-                            && e.getTarget() == this) {
-                        page.createQuest(
-                                QuestView.bound(e.getX(), getWidth()),
-                                QuestView.bound(e.getY(), getHeight()));
-                    }
-                });
+        content.getChildren().add(tooltip);
+        installPanGestures();
         // All endpoints must exist before drawing the first edge of a restored graph.
         page.getQuests().forEach(this::addNode);
         page.getQuests()
@@ -59,11 +67,58 @@ final class PageView extends Pane {
         book.toolProperty().addListener(toolListener);
     }
 
+    /** Dragging empty space moves the camera. A short click still belongs to the create tool. */
+    private void installPanGestures() {
+        setOnMousePressed(
+                e -> {
+                    if (e.getTarget() != this || e.getButton() != MouseButton.PRIMARY) return;
+                    press = new Point2D(e.getX(), e.getY());
+                    initialOffset = new Point2D(content.getTranslateX(), content.getTranslateY());
+                    panning = false;
+                    requestFocus();
+                });
+        setOnMouseDragged(
+                e -> {
+                    if (press == null) return;
+                    Point2D delta = new Point2D(e.getX(), e.getY()).subtract(press);
+                    if (!panning && delta.magnitude() < QuestView.THRESHOLD) return;
+                    panning = true;
+                    setCursor(Cursor.CLOSED_HAND);
+                    tooltip.setVisible(false);
+                    content.setTranslateX(initialOffset.getX() + delta.getX());
+                    content.setTranslateY(initialOffset.getY() + delta.getY());
+                });
+        setOnMouseReleased(
+                e -> {
+                    if (press == null || e.getButton() != MouseButton.PRIMARY) return;
+                    boolean click =
+                            !panning && press.distance(e.getX(), e.getY()) < QuestView.THRESHOLD;
+                    press = null;
+                    setCursor(null);
+                    if (click && book.getEditMode() && book.getTool() == Tool.CREATE) {
+                        Point2D location = boundedPosition(e.getX(), e.getY());
+                        page.createQuest(location.getX(), location.getY());
+                    }
+                });
+    }
+
+    /** Clamp in viewport space, then convert to the map coordinates stored in the save. */
+    Point2D boundedPosition(double x, double y) {
+        return content.parentToLocal(
+                QuestView.bound(x, getWidth()), QuestView.bound(y, getHeight()));
+    }
+
+    /** Return to the page origin without modifying any quest positions. */
+    void resetPan() {
+        content.setTranslateX(0);
+        content.setTranslateY(0);
+    }
+
     /** Ignore extractor updates caused by state changes. Only structural changes affect lines. */
     private void addNode(Quest q) {
-        QuestView node = new QuestView(q, book, tooltip, () -> click(q));
+        QuestView node = new QuestView(q, book, this, tooltip, () -> click(q));
         nodes.put(q, node);
-        getChildren().add(node);
+        content.getChildren().add(node);
         ListChangeListener<Quest> listener =
                 change -> {
                     while (change.next()) {
@@ -71,7 +126,7 @@ final class PageView extends Pane {
                         change.getRemoved()
                                 .forEach(
                                         source ->
-                                                getChildren()
+                                                content.getChildren()
                                                         .remove(lines.remove(new Edge(source, q))));
                         change.getAddedSubList().forEach(source -> connect(source, q));
                     }
@@ -85,7 +140,7 @@ final class PageView extends Pane {
         q.getPrereqs().removeListener(edgeListeners.remove(q));
         QuestView node = nodes.remove(q);
         node.dispose();
-        getChildren().remove(node);
+        content.getChildren().remove(node);
         tooltip.setVisible(false);
     }
 
@@ -103,7 +158,7 @@ final class PageView extends Pane {
                     if (book.getTool() == Tool.DELETE) page.disconnect(source, dest);
                 });
         lines.put(new Edge(source, dest), line);
-        getChildren().add(0, line);
+        content.getChildren().add(0, line);
     }
 
     private void click(Quest q) {
@@ -138,7 +193,7 @@ final class PageView extends Pane {
         book.toolProperty().removeListener(toolListener);
         page.getQuests().removeListener(changes);
         List.copyOf(nodes.keySet()).forEach(this::removeNode);
-        getChildren().clear();
+        content.getChildren().clear();
         lines.clear();
     }
 }
