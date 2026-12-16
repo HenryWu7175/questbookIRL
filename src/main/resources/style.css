@@ -47,6 +47,87 @@
     -fx-border-width: 0 2 0 0;
 }
 
+/* The experience panel stays pinned below the scrolling page list. */
+.xp-panel {
+    -fx-padding: 14 15 13 15;
+    -fx-background-color: #40352B;
+    -fx-border-color: -hex-button-selected transparent transparent transparent;
+    -fx-border-width: 2 0 0 0;
+}
+
+.xp-level {
+    -fx-text-fill: -hex-bg-primary;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-graphic-text-gap: 5;
+}
+
+.xp-level .ikonli-font-icon {
+    -fx-icon-color: #FFCA66;
+    -fx-icon-size: 19px;
+}
+
+.xp-amount {
+    -fx-text-fill: #FFCA66;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+.xp-remaining {
+    -fx-text-fill: -hex-bg-secondary;
+    -fx-font-size: 12px;
+}
+
+.account-menu {
+    -fx-background-color: #FFCA66, #594636;
+    -fx-background-insets: 0, 1.5;
+    -fx-background-radius: 50%;
+    -fx-padding: 0;
+}
+
+.account-menu:hover,
+.account-menu:focused,
+.account-menu:showing {
+    -fx-background-color: #FFE4A1, #795432;
+}
+
+.account-menu > .label {
+    -fx-alignment: center;
+    -fx-content-display: graphic-only;
+    -fx-padding: 0;
+}
+
+.account-menu .ikonli-font-icon {
+    -fx-icon-color: #FFDA90;
+    -fx-icon-size: 19px;
+}
+
+.account-menu > .arrow-button,
+.account-menu > .arrow-button > .arrow {
+    -fx-padding: 0;
+    -fx-shape: null;
+    -fx-background-color: transparent;
+}
+
+.xp-panel .progress-bar {
+    -fx-pref-height: 10;
+    -fx-min-width: 0;
+    -fx-padding: 0;
+}
+
+.xp-panel .progress-bar .track {
+    -fx-background-color: #75624E, #281F18;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 6;
+}
+
+.xp-panel .progress-bar .bar {
+    -fx-background-color: linear-gradient(to right, -hex-accent-primary, #FFCE6B);
+    -fx-background-insets: 1;
+    -fx-background-radius: 6;
+    -fx-padding: 0;
+}
+
 .quest-tooltip {
     -fx-background-color: -hex-bg-primary;
     -fx-border-color: -hex-border;

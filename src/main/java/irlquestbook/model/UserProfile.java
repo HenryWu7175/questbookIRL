@@ -6,6 +6,7 @@ import java.util.Objects;
 
 /** Persistent player identity and experience. Level one begins at zero XP. */
 public final class UserProfile {
+    public static final int XP_PER_LEVEL = 100;
     private final String username;
     private final ReadOnlyLongWrapper total = new ReadOnlyLongWrapper();
 
@@ -28,7 +29,12 @@ public final class UserProfile {
     }
 
     public long getLevel() {
-        return 1 + getTotalXP() / 100;
+        return 1 + getTotalXP() / XP_PER_LEVEL;
+    }
+
+    /** Carry excess XP into the current level, including awards spanning several levels. */
+    public long getLevelXP() {
+        return getTotalXP() % XP_PER_LEVEL;
     }
 
     void addXP(int amount) {

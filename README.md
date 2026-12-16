@@ -37,7 +37,7 @@ Drag empty space to pan in any direction, with or without edit mode. Press **Hom
 
 Right-click empty space to enter or exit edit mode. Hover over a quest to highlight it, or over a connector to highlight its entire questline. Hold the left mouse button on a connector and drag to move all connected quests together in either mode. Branches and shared prerequisites move with the group. With the trash tool selected, a click removes the connector and a drag moves the group.
 
-The bottom-right controls work in both modes. **Crosshair** centers and fits the questline containing the marker nearest the middle of the screen. **Grid** rearranges all questlines on this page and saves the new positions. Straight chains run at 45°. Wider branches fan out to keep siblings separate. Press **Home** to restore the original camera scale and position.
+The bottom-right controls work in both modes. **Crosshair** centers and fits the questline containing the marker nearest the middle of the screen. **Grid** rearranges all questlines on this page and saves the new positions while keeping your current pan and zoom. Straight chains run at 45°. Wider branches fan out to keep siblings separate. Press **Home** to restore the original camera scale and position.
 
 1. Select the pencil to edit. Choose the plus tool and click empty space to add a quest.
 2. Choose the pointer. Click the quest to edit its name, description, tasks or rewards. Drag it to move it.

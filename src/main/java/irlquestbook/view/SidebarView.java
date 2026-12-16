@@ -2,7 +2,10 @@ package irlquestbook.view;
 
 import irlquestbook.model.*;
 
+import javafx.beans.binding.Bindings;
 import javafx.collections.ListChangeListener;
+import javafx.geometry.Pos;
+import javafx.geometry.Side;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 
@@ -30,12 +33,10 @@ final class SidebarView extends VBox {
         add.visibleProperty().bind(book.editModeProperty());
         add.managedProperty().bind(add.visibleProperty());
         add.setOnAction(e -> book.addPage());
-        Label xp = new Label();
-        xp.textProperty().bind(book.getProfile().totalXPProperty().asString("%d XP"));
         ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        getChildren().addAll(scroll, add, xp);
+        getChildren().addAll(scroll, add, experiencePanel(book.getProfile()));
         book.getPages().forEach(this::append);
         if (!buttons.isEmpty()) select(book.getPages().getFirst());
         book.getPages()
@@ -58,6 +59,79 @@ final class SidebarView extends VBox {
                                         }
                                     }
                                 });
+    }
+
+    /** Keep level progress visible below the scrolling page list, including in edit mode. */
+    private VBox experiencePanel(UserProfile profile) {
+        var total = profile.totalXPProperty();
+        Label level = new Label("", new FontIcon(Feather.AWARD));
+        level.getStyleClass().add("xp-level");
+        level.textProperty()
+                .bind(Bindings.createStringBinding(() -> "Level " + profile.getLevel(), total));
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Label amount = new Label();
+        amount.getStyleClass().add("xp-amount");
+        amount.textProperty()
+                .bind(
+                        Bindings.createStringBinding(
+                                () -> profile.getLevelXP() + "/" + UserProfile.XP_PER_LEVEL + " XP",
+                                total));
+        HBox header = new HBox(4, level, spacer, amount);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        ProgressBar progress = new ProgressBar();
+        progress.setMaxWidth(Double.MAX_VALUE);
+        progress.setAccessibleText("Progress toward the next level");
+        progress.progressProperty()
+                .bind(
+                        Bindings.createDoubleBinding(
+                                () -> (double) profile.getLevelXP() / UserProfile.XP_PER_LEVEL,
+                                total));
+        Label remaining = new Label();
+        remaining.getStyleClass().add("xp-remaining");
+        remaining
+                .textProperty()
+                .bind(
+                        Bindings.createStringBinding(
+                                () ->
+                                        (UserProfile.XP_PER_LEVEL - profile.getLevelXP())
+                                                + " XP to level "
+                                                + (profile.getLevel() + 1),
+                                total));
+
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox footer = new HBox(4, remaining, gap, accountMenu());
+        footer.setAlignment(Pos.CENTER_LEFT);
+        VBox panel = new VBox(8, header, progress, footer);
+        panel.getStyleClass().add("xp-panel");
+        panel.setMinHeight(Region.USE_PREF_SIZE);
+        Tooltip lifetime = new Tooltip();
+        lifetime.textProperty().bind(total.asString("%,d lifetime XP"));
+        Tooltip.install(header, lifetime);
+        progress.setTooltip(lifetime);
+        remaining.setTooltip(lifetime);
+        return panel;
+    }
+
+    /** The menu opens above the sidebar footer. Its entries are placeholders for future screens. */
+    private MenuButton accountMenu() {
+        MenuButton account =
+                new MenuButton(
+                        "",
+                        new FontIcon(Feather.USER),
+                        new MenuItem("Avatar"),
+                        new MenuItem("Settings"),
+                        new MenuItem("About the creators"));
+        account.setAccessibleText("Account");
+        account.setTooltip(new Tooltip("Account"));
+        account.setPopupSide(Side.TOP);
+        account.setMinSize(34, 34);
+        account.setPrefSize(34, 34);
+        account.setMaxSize(34, 34);
+        account.getStyleClass().addAll("account-menu", "clickable");
+        return account;
     }
 
     private void append(Page page) {

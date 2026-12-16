@@ -23,6 +23,60 @@ import java.util.concurrent.*;
 /** Exercises real JavaFX scene nodes without showing windows. Requires a desktop toolkit. */
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
+    @Test
+    void sidebarProgressRollsOverAndCarriesExcessExperience() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook(new UserProfile("Player", 135));
+                    Quest quest = book.addPage().createQuest(0, 0);
+                    Reward first = new XP("Finish level", 65, false);
+                    quest.addReward(first);
+                    quest.addReward(new XP("Bonus", 225, false));
+                    quest.complete();
+                    SidebarView sidebar = new SidebarView(book, page -> {});
+                    Scene scene = new Scene(sidebar, 200, 550);
+                    scene.getStylesheets()
+                            .add(getClass().getResource("/style.css").toExternalForm());
+                    sidebar.applyCss();
+                    sidebar.layout();
+                    Label level = (Label) sidebar.lookup(".xp-level");
+                    Label progress = (Label) sidebar.lookup(".xp-amount");
+                    Label remaining = (Label) sidebar.lookup(".xp-remaining");
+                    ProgressBar bar = (ProgressBar) sidebar.lookup(".xp-panel .progress-bar");
+                    MenuButton account = (MenuButton) sidebar.lookup(".account-menu");
+                    assertEquals(javafx.geometry.Side.TOP, account.getPopupSide());
+                    assertEquals(
+                            java.util.List.of("Avatar", "Settings", "About the creators"),
+                            account.getItems().stream().map(MenuItem::getText).toList());
+                    assertTrue(
+                            account.getItems().stream()
+                                    .allMatch(item -> item.getOnAction() == null));
+                    var bounds = account.localToScene(account.getLayoutBounds());
+                    var track = bar.localToScene(bar.getLayoutBounds());
+                    assertTrue(bounds.getMinY() > track.getMaxY());
+                    assertEquals(track.getMaxX(), bounds.getMaxX(), 1);
+                    assertEquals(bounds.getWidth(), bounds.getHeight());
+                    assertEquals("Level 2", level.getText());
+                    assertEquals("35/100 XP", progress.getText());
+                    assertEquals("65 XP to level 3", remaining.getText());
+                    assertEquals(0.35, bar.getProgress(), 0.001);
+                    assertEquals(
+                            bar.getWidth() * 0.35,
+                            bar.lookup(".bar").getLayoutBounds().getWidth(),
+                            2);
+                    quest.claim(first, book.getProfile());
+                    assertEquals("Level 3", level.getText());
+                    assertEquals("0/100 XP", progress.getText());
+                    assertEquals(0, bar.getProgress());
+                    quest.claimAll(book.getProfile());
+                    assertEquals("Level 5", level.getText());
+                    assertEquals("25/100 XP", progress.getText());
+                    assertEquals("75 XP to level 6", remaining.getText());
+                    assertEquals(0.25, bar.getProgress(), 0.001);
+                    return null;
+                });
+    }
+
     /** JavaFX lookup matches structural selectors. Inspect the live pseudo-class state directly. */
     private static long highlighted(PageView view, String selector) {
         PseudoClass highlight = PseudoClass.getPseudoClass("highlighted");
@@ -261,7 +315,11 @@ class EditorTest {
                             290,
                             view.boundedPosition(40, marker.localToScene(0, 0).getY()).getX(),
                             0.01);
+                    var origin = marker.getParent().localToScene(0, 0);
+                    var reference = marker.getParent().localToScene(100, 100);
                     format.fire();
+                    assertEquals(origin, marker.getParent().localToScene(0, 0));
+                    assertEquals(reference, marker.getParent().localToScene(100, 100));
                     assertEquals(90, b.getX() - a.getX());
                     assertEquals(90, b.getY() - a.getY());
                     assertEquals(17, other.getX());

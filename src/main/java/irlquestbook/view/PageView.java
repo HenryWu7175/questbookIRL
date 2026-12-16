@@ -139,11 +139,10 @@ final class PageView extends Pane {
         frame(new QuestlineLayout(page).nearest(center));
     }
 
-    /** Only formatting changes saved coordinates. Show the complete result immediately. */
+    /** Rearrange the quests without changing the user's current pan or zoom. */
     private void formatPage() {
         cancelConnection();
         new QuestlineLayout(page).format();
-        frame(page.getQuests());
     }
 
     /** Center the requested markers with room for the toolbar and bottom controls. */
