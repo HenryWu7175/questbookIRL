@@ -27,6 +27,13 @@ public final class Page {
         return view;
     }
 
+    /** A merge has multiple possible paths back, so leave that choice to the map. */
+    public Optional<Quest> previousQuest(Quest current) {
+        return current.getPrereqs().size() == 1
+                ? Optional.of(current.getPrereqs().getFirst())
+                : Optional.empty();
+    }
+
     /** Incoming prerequisites do not count as onward paths. A fork requires a map choice. */
     public Optional<Quest> nextQuest(Quest current) {
         Quest next = null;

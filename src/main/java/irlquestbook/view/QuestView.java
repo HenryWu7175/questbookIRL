@@ -6,6 +6,7 @@ import javafx.beans.value.ChangeListener;
 import javafx.css.PseudoClass;
 import javafx.geometry.Point2D;
 import javafx.scene.control.Label;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.StackPane;
 
 import java.util.Locale;
@@ -34,7 +35,7 @@ final class QuestView extends StackPane {
         layoutYProperty().bind(quest.yProperty());
         setOnMousePressed(
                 e -> {
-                    if (!e.isPrimaryButtonDown()) return;
+                    if (e.getButton() != MouseButton.PRIMARY) return;
                     start = new Point2D(e.getSceneX(), e.getSceneY());
                     moved = false;
                     tooltip.setVisible(false);
@@ -45,7 +46,7 @@ final class QuestView extends StackPane {
                     if (start == null) return;
                     Point2D delta = new Point2D(e.getSceneX(), e.getSceneY()).subtract(start);
                     moved |= delta.magnitude() >= THRESHOLD;
-                    if (!moved || !book.getEditMode() || book.getTool() != Tool.NORMAL) return;
+                    if (!moved || book.getTool() != Tool.NORMAL) return;
                     Point2D position =
                             viewport.boundedPosition(
                                     origin.getX() + delta.getX(), origin.getY() + delta.getY());
@@ -54,7 +55,7 @@ final class QuestView extends StackPane {
                 });
         setOnMouseReleased(
                 e -> {
-                    if (start == null) return;
+                    if (start == null || e.getButton() != MouseButton.PRIMARY) return;
                     boolean open =
                             !moved && start.distance(e.getSceneX(), e.getSceneY()) < THRESHOLD;
                     start = null;

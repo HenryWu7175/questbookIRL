@@ -50,6 +50,40 @@ class GraphTest {
     }
 
     @Test
+    void undoRelocksDependentsUntilCompletedAgain() {
+        page.connect(a, b);
+        page.connect(b, c);
+        a.complete();
+        b.complete();
+        assertEquals(QuestState.AVAILABLE, c.stateProperty().get());
+        a.undoCompletion();
+        assertEquals(QuestState.AVAILABLE, a.stateProperty().get());
+        assertEquals(QuestState.LOCKED, b.stateProperty().get());
+        assertEquals(QuestState.LOCKED, c.stateProperty().get());
+        a.complete();
+        assertEquals(QuestState.AVAILABLE, c.stateProperty().get());
+    }
+
+    @Test
+    void firstClaimPreventsManualAndChecklistUndo() {
+        for (Quest q : java.util.List.of(a, b)) {
+            q.addReward(new XP("Bonus", 10, false));
+            q.addReward(new Reward("Second"));
+        }
+        a.complete();
+        a.claim(a.getRewards().getFirst(), book.getProfile());
+        a.undoCompletion();
+        assertTrue(a.isCompleted());
+        Subtask task = new Subtask("Read");
+        b.addSubtask(task);
+        b.toggleSubtask(task);
+        b.claim(b.getRewards().getFirst(), book.getProfile());
+        b.toggleSubtask(task);
+        assertTrue(task.getCompleted());
+        assertEquals(20, book.getProfile().getTotalXP());
+    }
+
+    @Test
     void claimsRespectLocksAndDoNotDoublePay() {
         UserProfile user = book.getProfile();
         Reward xp = new XP("Study", 100, false);

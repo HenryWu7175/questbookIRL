@@ -2,6 +2,7 @@ package irlquestbook.view;
 
 import irlquestbook.model.*;
 
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
@@ -39,19 +40,33 @@ public final class QuestDetailView extends StackPane {
         left.getStyleClass().addAll("panel", "l-panel");
         VBox right = tasks();
         if (!editing) {
+            HBox navigation = new HBox(8);
+            page.previousQuest(quest)
+                    .ifPresent(
+                            previous ->
+                                    navigation
+                                            .getChildren()
+                                            .add(navigationButton("Previous quest", previous)));
             page.nextQuest(quest)
                     .ifPresent(
-                            next -> {
-                                Button advance = button("Next quest", () -> showQuest(next));
-                                advance.setTooltip(new Tooltip(next.getName()));
-                                advance.setMaxWidth(Double.MAX_VALUE);
-                                right.getChildren().add(advance);
-                            });
+                            next ->
+                                    navigation
+                                            .getChildren()
+                                            .add(navigationButton("Next quest", next)));
+            if (!navigation.getChildren().isEmpty()) right.getChildren().add(navigation);
         }
         right.getStyleClass().add("panel");
         left.prefWidthProperty().bind(widthProperty().divide(2));
         right.prefWidthProperty().bind(widthProperty().divide(2));
         content.getChildren().setAll(left, right);
+    }
+
+    private Button navigationButton(String label, Quest destination) {
+        Button action = button(label, () -> showQuest(destination));
+        action.setTooltip(new Tooltip(destination.getName()));
+        action.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(action, Priority.ALWAYS);
+        return action;
     }
 
     /** Build only the controls needed by the current mode to avoid hidden editor bindings. */
@@ -111,12 +126,36 @@ public final class QuestDetailView extends StackPane {
                                         addTask(rows, task);
                                     }));
         else if (quest.getSubtasks().isEmpty()) {
-            Button complete = button("Complete quest", quest::complete);
-            complete.disableProperty()
-                    .bind(quest.stateProperty().isNotEqualTo(QuestState.AVAILABLE));
-            panel.getChildren().add(complete);
+            panel.getChildren().add(completionButton(quest));
         }
         return panel;
+    }
+
+    /** Keep one action in place as completion changes, even for quests without rewards. */
+    private Button completionButton(Quest selected) {
+        Button action =
+                button(
+                        "",
+                        () -> {
+                            if (selected.isCompleted()) selected.undoCompletion();
+                            else selected.complete();
+                        });
+        action.textProperty()
+                .bind(
+                        Bindings.createStringBinding(
+                                () -> selected.isCompleted() ? "Undo completion" : "Complete quest",
+                                selected.stateProperty()));
+        action.disableProperty()
+                .bind(
+                        selected.stateProperty()
+                                .isEqualTo(QuestState.LOCKED)
+                                .or(
+                                        selected.hasClaimedRewardProperty()
+                                                .and(
+                                                        selected.stateProperty()
+                                                                .isNotEqualTo(
+                                                                        QuestState.AVAILABLE))));
+        return action;
     }
 
     private void addTask(VBox rows, Subtask task) {
@@ -126,9 +165,10 @@ public final class QuestDetailView extends StackPane {
                                 task.nameProperty(),
                                 task.completedProperty(),
                                 task.completedProperty()
+                                        .and(quest.hasClaimedRewardProperty())
                                         .or(quest.stateProperty().isEqualTo(QuestState.LOCKED)),
                                 editing,
-                                () -> task.setCompleted(true),
+                                () -> quest.toggleSubtask(task),
                                 () -> quest.removeSubtask(task)));
     }
 

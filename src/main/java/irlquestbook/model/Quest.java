@@ -32,6 +32,10 @@ public final class Quest {
     private final ObjectBinding<QuestState> state =
             Bindings.createObjectBinding(
                     this::calculateState, prerequisites, tasks, rewards, manual);
+    // A partial claim does not change COMPLETED, so observe the rewards themselves.
+    private final BooleanBinding hasClaimedReward =
+            Bindings.createBooleanBinding(
+                    () -> rewards.stream().anyMatch(Reward::getClaimed), rewards);
 
     /** Restores identity and independent progress before the page reconnects edges. */
     Quest(UUID id, String title, String text, double x, double y, boolean manual) {
@@ -61,6 +65,22 @@ public final class Quest {
     /** Completing a standalone quest is allowed only when its prerequisites are satisfied. */
     public void complete() {
         if (tasks.isEmpty() && state.get() == QuestState.AVAILABLE) manual.set(true);
+    }
+
+    public BooleanBinding hasClaimedRewardProperty() {
+        return hasClaimedReward;
+    }
+
+    /** Reopen only a manually completed quest, before the first reward is paid. */
+    public void undoCompletion() {
+        if (tasks.isEmpty() && isCompleted() && !hasClaimedReward.get()) manual.set(false);
+    }
+
+    /** A claimed reward freezes completed tasks. Tasks added later can still be finished. */
+    public void toggleSubtask(Subtask task) {
+        if (!tasks.contains(task) || state.get() == QuestState.LOCKED) return;
+        if (task.getCompleted() && hasClaimedReward.get()) return;
+        task.setCompleted(!task.getCompleted());
     }
 
     public boolean isManual() {

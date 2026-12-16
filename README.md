@@ -25,7 +25,11 @@ Open **myquests** and click the red square. Follow the four connected quests to 
 
 New books include the walkthrough. The first time you open a version 1 save, the app reuses an empty default page or adds one if missing. It leaves a populated default page alone. The next save uses version 2, so older builds cannot open it. You can delete the examples without them returning.
 
-When a quest leads directly to one other quest, **Next quest** opens it in the same panel. You can preview locked quests without completing anything. At a fork, close the panel to choose a path on the map.
+In the detail panel, **Previous quest** and **Next quest** appear when there is exactly one connection in that direction. You can preview locked quests without completing anything. Choose ambiguous paths on the map.
+
+Drag a quest to move it in normal mode or with the edit pointer. Right-click a marker to open its details, complete or reopen a manual quest, or claim rewards individually or together. Checklist changes are available only in the detail panel.
+
+To correct an accidental completion, select **Undo completion** or uncheck a task. This locks dependent quests again until their prerequisites are met. Claiming even one reward on a quest blocks undo for that quest.
 
 ## Create your first quest
 

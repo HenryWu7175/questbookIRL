@@ -21,6 +21,95 @@ import java.util.concurrent.*;
 /** Exercises real JavaFX scene nodes without showing windows. Requires a desktop toolkit. */
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
+    @Test
+    void menuAndDetailsRespectPartialClaims() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest q = page.createQuest(10, 10);
+                    q.addReward(new XP("Bonus", 10, false));
+                    q.addReward(new Reward("Break"));
+                    StackPane root = new StackPane();
+                    new Scene(root, 900, 600);
+                    QuestDetailView panel = new QuestDetailView(root, page, q, book, () -> {});
+                    root.getChildren().add(panel);
+                    PageView map = new PageView(page, book, ignored -> {});
+                    assertNotNull(map.lookup(".quest").getOnContextMenuRequested());
+                    QuestMenu menu = new QuestMenu(q, book.getProfile(), () -> {});
+                    assertTrue(item(menu, "Claim all rewards").isDisable());
+                    item(menu, "Complete quest").fire();
+                    button(panel, "Undo completion").fire();
+                    assertFalse(q.isCompleted());
+                    button(panel, "Complete quest").fire();
+                    menu = new QuestMenu(q, book.getProfile(), () -> {});
+                    item(menu, "Undo completion").fire();
+                    assertFalse(q.isCompleted());
+                    q.complete();
+                    menu = new QuestMenu(q, book.getProfile(), () -> {});
+                    Menu choices = (Menu) item(menu, "Claim a reward");
+                    choices.getItems().getFirst().fire();
+                    assertEquals(10, book.getProfile().getTotalXP());
+                    assertTrue(button(panel, "Undo completion").isDisabled());
+                    menu = new QuestMenu(q, book.getProfile(), () -> {});
+                    assertTrue(item(menu, "Undo completion").isDisable());
+                    item(menu, "Claim reward").fire();
+                    assertEquals(QuestState.CLAIMED, q.stateProperty().get());
+                    map.dispose();
+                    return null;
+                });
+    }
+
+    private static MenuItem item(QuestMenu menu, String label) {
+        return menu.getItems().stream()
+                .filter(i -> label.equals(i.getText()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
+    void checklistIsReversibleOnlyInDetailsAndBeforeClaims() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest q = page.createQuest(10, 10);
+                    Subtask task = new Subtask("Read");
+                    q.addSubtask(task);
+                    q.addReward(new Reward("Break"));
+                    StackPane root = new StackPane();
+                    new Scene(root, 900, 600);
+                    QuestDetailView panel = new QuestDetailView(root, page, q, book, () -> {});
+                    root.getChildren().add(panel);
+                    root.applyCss();
+                    root.layout();
+                    for (MenuItem action :
+                            new QuestMenu(q, book.getProfile(), () -> {}).getItems()) {
+                        assertNotEquals("Complete quest", action.getText());
+                        assertNotEquals("Read", action.getText());
+                    }
+                    CheckBox box =
+                            panel.lookupAll(".check-box").stream()
+                                    .map(CheckBox.class::cast)
+                                    .filter(c -> !c.isDisabled())
+                                    .findFirst()
+                                    .orElseThrow();
+                    box.fire();
+                    assertTrue(q.isCompleted());
+                    box.fire();
+                    assertFalse(q.isCompleted());
+                    box.fire();
+                    QuestMenu menu = new QuestMenu(q, book.getProfile(), () -> {});
+                    assertTrue(
+                            menu.getItems().stream()
+                                    .noneMatch(i -> "Undo completion".equals(i.getText())));
+                    item(menu, "Claim reward").fire();
+                    assertTrue(box.isDisabled());
+                    assertTrue(task.getCompleted());
+                    return null;
+                });
+    }
+
     /** Exercise the actual controls, including the transform used for later edits. */
     @Test
     void mapControlsStayFixedAndWorkInBothModes() throws Exception {
@@ -102,6 +191,9 @@ class EditorTest {
                     button(panel, "Next quest").fire();
                     assertEquals("Middle", ((Label) panel.lookup(".detail-name")).getText());
                     assertTrue(button(panel, "Complete quest").isDisabled());
+                    button(panel, "Previous quest").fire();
+                    assertEquals(first.getName(), ((Label) panel.lookup(".detail-name")).getText());
+                    button(panel, "Next quest").fire();
                     assertFalse(first.isCompleted());
                     button(panel, "Next quest").fire();
                     assertEquals("Last", ((Label) panel.lookup(".detail-name")).getText());
@@ -110,6 +202,8 @@ class EditorTest {
                     assertTrue(root.getChildren().isEmpty());
 
                     page.connect(first, last);
+                    assertFalse(page.previousQuest(last).isPresent());
+                    assertFalse(page.previousQuest(first).isPresent());
                     assertNoNextButton(new QuestDetailView(root, page, first, book, () -> {}));
                     book.setEditMode(true);
                     assertNoNextButton(new QuestDetailView(root, page, middle, book, () -> {}));
@@ -292,12 +386,12 @@ class EditorTest {
                     first.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 10));
                     first.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 800));
                     first.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 800));
-                    assertEquals(10, a.getX());
+                    assertEquals(270, a.getX());
                     book.setEditMode(true);
                     first.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 10));
-                    first.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 800));
-                    first.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 800));
-                    assertEquals(270, a.getX());
+                    first.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, -500));
+                    first.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, -500));
+                    assertEquals(0, a.getX());
                     book.setTool(Tool.CONNECT);
                     click(first);
                     click(second);

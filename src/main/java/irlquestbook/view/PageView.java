@@ -195,6 +195,14 @@ final class PageView extends Pane {
     /** Ignore extractor updates caused by state changes. Only structural changes affect lines. */
     private void addNode(Quest q) {
         QuestView node = new QuestView(q, book, this, tooltip, () -> click(q));
+        node.setOnContextMenuRequested(
+                event -> {
+                    tooltip.setVisible(false);
+                    cancelConnection();
+                    QuestMenu menu = new QuestMenu(q, book.getProfile(), () -> open.accept(q));
+                    menu.show(node, event.getScreenX(), event.getScreenY());
+                    event.consume();
+                });
         nodes.put(q, node);
         content.getChildren().add(node);
         ListChangeListener<Quest> listener =
@@ -233,7 +241,8 @@ final class PageView extends Pane {
         line.endYProperty().bind(to.layoutYProperty().add(to.heightProperty().divide(2)));
         line.setOnMouseClicked(
                 e -> {
-                    if (book.getTool() == Tool.DELETE) page.disconnect(source, dest);
+                    if (e.getButton() == MouseButton.PRIMARY && book.getTool() == Tool.DELETE)
+                        page.disconnect(source, dest);
                 });
         lines.put(new Edge(source, dest), line);
         content.getChildren().add(0, line);
