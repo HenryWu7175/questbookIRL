@@ -1,31 +1,101 @@
 package irlquestbook.service;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import java.io.FileReader;
-import java.io.FileWriter;
-import java.io.IOException;
+import com.google.gson.*;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 
-public class JsonPersistence {
-    // Pretty printing makes the "template" files readable for users to edit
-    private static final Gson gson = new GsonBuilder().setPrettyPrinting().create();
+import irlquestbook.model.QuestBook;
 
-    // Generic Save Method
-    public static <T> void saveToFile(String filePath, T data) {
-        try (FileWriter writer = new FileWriter(filePath)) {//auto closes the writer after use
-            gson.toJson(data, writer); //converts all the data to json and writes it to the file(ignores the transient fields like next and prev in Quest)
-        } catch (IOException e) {
-            e.printStackTrace();//error handling
+import java.io.*;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.*;
+import java.util.Optional;
+
+/** UTF-8 store. An absent file permits first-run creation, an unreadable file does not. */
+public final class JsonPersistence {
+    private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
+    private final Path file;
+    private final Replace replace;
+
+    /** Injectable commit operation for testing interrupted writes. */
+    @FunctionalInterface
+    interface Replace {
+        void move(Path source, Path target) throws IOException;
+    }
+
+    public JsonPersistence(Path file) {
+        this(
+                file,
+                (source, target) ->
+                        Files.move(
+                                source,
+                                target,
+                                StandardCopyOption.ATOMIC_MOVE,
+                                StandardCopyOption.REPLACE_EXISTING));
+    }
+
+    JsonPersistence(Path file, Replace replace) {
+        this.file = file.toAbsolutePath();
+        this.replace = replace;
+    }
+
+    /**
+     * Lock a stable sibling because an atomic save replaces the data file itself. Closing the
+     * returned channel releases the operating system lock, even after a crash.
+     */
+    public FileChannel lock() throws IOException {
+        Files.createDirectories(file.getParent());
+        Path sibling = file.resolveSibling(file.getFileName() + ".lock");
+        FileChannel channel =
+                FileChannel.open(sibling, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        try {
+            if (channel.tryLock() == null) throw new IOException("Book already open");
+            return channel;
+        } catch (OverlappingFileLockException busy) {
+            channel.close();
+            throw new IOException("Book already open", busy);
+        } catch (IOException failure) {
+            channel.close();
+            throw failure;
         }
     }
 
-    // Generic Load Method
-    public static <T> T loadFromFile(String filePath, Class<T> classOfT) {
-        try (FileReader reader = new FileReader(filePath)) {
-            return gson.fromJson(reader, classOfT);
-        } catch (IOException e) {
-            e.printStackTrace();//error handling
-            return null;
+    /**
+     * Reconstruct bindings only after parsing. Surface malformed data as a recoverable open
+     * failure.
+     */
+    public Optional<QuestBook> load() throws IOException {
+        try (JsonReader input = new JsonReader(Files.newBufferedReader(file))) {
+            BookData data = JSON.getAdapter(BookData.class).read(input);
+            if (data == null || input.peek() != JsonToken.END_DOCUMENT) {
+                throw new IOException("Expected exactly one book in " + file);
+            }
+            return Optional.of(data.restore());
+        } catch (NoSuchFileException missing) {
+            return Optional.empty();
+        } catch (RuntimeException invalid) {
+            throw new IOException("Invalid save at " + file, invalid);
+        }
+    }
+
+    /**
+     * A same-directory temporary file keeps the last good save intact if writing or replacement
+     * fails.
+     */
+    public void save(BookData data) throws IOException {
+        writeJson(data);
+    }
+
+    /** Page exports use the same temporary-file replacement as the main save. */
+    void writeJson(Object data) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path temp = Files.createTempFile(file.getParent(), "questbook-", ".tmp");
+        try {
+            Files.writeString(temp, JSON.toJson(data));
+            replace.move(temp, file);
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 }

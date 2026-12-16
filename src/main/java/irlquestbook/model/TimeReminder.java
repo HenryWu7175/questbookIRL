@@ -2,19 +2,21 @@ package irlquestbook.model;
 
 import java.time.LocalDateTime;
 
+/**
+ * Proposed reminder settings in local time. Scheduling is outside the current application
+ * lifecycle.
+ */
 public class TimeReminder {
     private LocalDateTime time;
     private String message;
     private Frequency frequency;
 
-    // reminder time and message
     public TimeReminder(LocalDateTime time, String message, Frequency frequency) {
         this.time = time;
         this.message = message;
         this.frequency = frequency;
     }
 
-    // getters
     public LocalDateTime getTime() {
         return time;
     }
@@ -27,7 +29,6 @@ public class TimeReminder {
         return frequency;
     }
 
-    // setters
     public void setTime(LocalDateTime time) {
         this.time = time;
     }

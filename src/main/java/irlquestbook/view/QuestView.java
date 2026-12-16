@@ -2,97 +2,120 @@ package irlquestbook.view;
 
 import irlquestbook.model.*;
 
-import java.util.function.Consumer;
-
-import javafx.geometry.Point2D;
-import javafx.scene.Node;
-import javafx.scene.control.Label;
-import javafx.scene.layout.StackPane;
+import javafx.animation.ScaleTransition;
+import javafx.beans.value.ChangeListener;
 import javafx.css.PseudoClass;
+import javafx.geometry.Point2D;
+import javafx.scene.control.Label;
+import javafx.scene.input.MouseButton;
+import javafx.scene.layout.StackPane;
+import javafx.util.Duration;
 
-public class QuestView extends StackPane {
-    private double offsetX;
-    private double offsetY;
-    private double startX;
-    private double startY;
-    private boolean isDragging = false;
-    private Quest quest;
+import java.util.Locale;
 
-    private static final PseudoClass LOCKED = PseudoClass.getPseudoClass("locked");
-    private static final PseudoClass AVAILABLE = PseudoClass.getPseudoClass("available");
-    private static final PseudoClass COMPLETED = PseudoClass.getPseudoClass("completed");
-    private static final PseudoClass CLAIMED = PseudoClass.getPseudoClass("claimed");
+/**
+ * A quest marker. A primary-button press becomes a drag only after passing the movement threshold.
+ */
+final class QuestView extends StackPane {
+    static final double SIZE = 30;
+    static final double THRESHOLD = 5;
+    private final Quest quest;
+    private static final PseudoClass HIGHLIGHT = PseudoClass.getPseudoClass("highlighted");
+    private final ScaleTransition emphasis = new ScaleTransition(Duration.millis(120), this);
+    private boolean pointerOver;
+    private boolean linked;
+    private final ChangeListener<QuestState> listener = (obs, old, state) -> styleState(state);
+    private Point2D start;
+    private Point2D origin;
+    private boolean moved;
 
-    public QuestView(Quest quest, Label tooltip, Consumer<Quest> onClick) {
-        // store fields
+    QuestView(Quest quest, QuestBook book, PageView viewport, Label tooltip, Runnable click) {
         this.quest = quest;
-
-        // add styling
-        setPrefSize(30, 30);
+        setPrefSize(SIZE, SIZE);
         setMinSize(USE_PREF_SIZE, USE_PREF_SIZE);
         setMaxSize(USE_PREF_SIZE, USE_PREF_SIZE);
         getStyleClass().addAll("quest", "clickable");
-        quest.stateProperty().addListener((obs, oldState, newState) -> updateStateClass(newState));
-        updateStateClass(quest.stateProperty().get());
-
-        // bind pos to quest pos
+        quest.stateProperty().addListener(listener);
+        styleState(quest.stateProperty().get());
         layoutXProperty().bind(quest.xProperty());
         layoutYProperty().bind(quest.yProperty());
-
-        // handlers for dragging
-        this.setOnMousePressed(event -> {
-            this.isDragging = true;
-            tooltip.setVisible(false);
-            this.offsetX = event.getSceneX() - this.getLayoutX();
-            this.offsetY = event.getSceneY() - this.getLayoutY();
-
-            this.startX = event.getSceneX();
-            this.startY = event.getSceneY();
-        });
-
-        this.setOnMouseDragged(event -> {
-            quest.setX(event.getSceneX() - this.offsetX);
-            quest.setY(event.getSceneY() - this.offsetY);
-        });
-
-        this.setOnMouseReleased(event -> {
-            this.isDragging = false;
-
-            // if mouse didnt move significantly then trigger onClick
-            double dx = event.getSceneX() - this.startX;
-            double dy = event.getSceneY() - this.startY;
-            if (Math.abs(dx) < 5 && Math.abs(dy) < 5) {
-                onClick.accept(quest);
-            }
-        });
-
-        // handlers for tooltip config
-        this.setOnMouseEntered(event -> {
-            tooltip.setText(this.quest.getName());
-            tooltip.toFront();
-            if (!this.isDragging) {
-                tooltip.setVisible(true);
-            }
-        });
-
-        this.setOnMouseExited(event -> {
-            tooltip.setVisible(false);
-        });
-
-        this.setOnMouseMoved(event -> {
-            Point2D local = ((Node) this.getParent()).sceneToLocal(event.getSceneX(), event.getSceneY());
-            tooltip.setLayoutX(local.getX() + 15);
-            tooltip.setLayoutY(local.getY() + 5);
-            if (!this.isDragging) {
-                tooltip.setVisible(true);
-            }
-        });
+        setOnMousePressed(
+                e -> {
+                    if (e.getButton() != MouseButton.PRIMARY) return;
+                    viewport.beginMarkerDrag(quest);
+                    start = new Point2D(e.getSceneX(), e.getSceneY());
+                    moved = false;
+                    tooltip.setVisible(false);
+                    origin = getParent().localToParent(quest.getX(), quest.getY());
+                });
+        setOnMouseDragged(
+                e -> {
+                    if (start == null) return;
+                    Point2D delta = new Point2D(e.getSceneX(), e.getSceneY()).subtract(start);
+                    moved |= delta.magnitude() >= THRESHOLD;
+                    if (!moved || book.getTool() != Tool.NORMAL) return;
+                    Point2D position =
+                            viewport.boundedPosition(
+                                    origin.getX() + delta.getX(), origin.getY() + delta.getY());
+                    viewport.moveMarker(quest, position);
+                });
+        setOnMouseReleased(
+                e -> {
+                    if (start == null || e.getButton() != MouseButton.PRIMARY) return;
+                    boolean open =
+                            !moved && start.distance(e.getSceneX(), e.getSceneY()) < THRESHOLD;
+                    start = null;
+                    viewport.finishMove();
+                    if (open) click.run();
+                });
+        setOnMouseEntered(
+                e -> {
+                    pointerOver = true;
+                    updateEmphasis();
+                    tooltip.setText(quest.getName());
+                    tooltip.autosize();
+                    tooltip.toFront();
+                    tooltip.setVisible(start == null);
+                });
+        setOnMouseExited(
+                e -> {
+                    pointerOver = false;
+                    updateEmphasis();
+                    tooltip.setVisible(false);
+                });
+        setOnMouseMoved(
+                e -> {
+                    Point2D p = viewport.sceneToLocal(e.getSceneX(), e.getSceneY());
+                    tooltip.relocate(p.getX() + 15, p.getY() + 5);
+                    tooltip.setVisible(start == null);
+                });
     }
 
-    private void updateStateClass(QuestState s) {
-        pseudoClassStateChanged(LOCKED, s == QuestState.LOCKED);
-        pseudoClassStateChanged(AVAILABLE, s == QuestState.AVAILABLE);
-        pseudoClassStateChanged(COMPLETED, s == QuestState.COMPLETED);
-        pseudoClassStateChanged(CLAIMED, s == QuestState.CLAIMED);
+    /** A connector drag keeps the whole component highlighted even if the pointer leaves it. */
+    void highlightQuestline(boolean active) {
+        linked = active;
+        updateEmphasis();
+    }
+
+    /** Scale around the center so the connector endpoints and stored positions stay fixed. */
+    private void updateEmphasis() {
+        pseudoClassStateChanged(HIGHLIGHT, pointerOver || linked);
+        double scale = pointerOver ? 1.18 : linked ? 1.1 : 1;
+        emphasis.stop();
+        emphasis.setToX(scale);
+        emphasis.setToY(scale);
+        emphasis.playFromStart();
+    }
+
+    private void styleState(QuestState state) {
+        for (QuestState value : QuestState.values())
+            pseudoClassStateChanged(
+                    PseudoClass.getPseudoClass(value.name().toLowerCase(Locale.ROOT)),
+                    value == state);
+    }
+
+    void dispose() {
+        emphasis.stop();
+        quest.stateProperty().removeListener(listener);
     }
 }

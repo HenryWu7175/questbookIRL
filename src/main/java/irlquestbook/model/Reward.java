@@ -1,39 +1,47 @@
 package irlquestbook.model;
 
-import javafx.beans.property.BooleanProperty;
-import javafx.beans.property.SimpleBooleanProperty;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.beans.property.StringProperty;
+import javafx.beans.property.*;
 
-public class Reward {
-    private final BooleanProperty claimed = new SimpleBooleanProperty(false);
-    private final StringProperty name = new SimpleStringProperty("");
+import java.util.Objects;
+
+/** A named, single-use reward. Only the owning quest initiates claims. */
+public sealed class Reward permits XP {
+    private final ReadOnlyBooleanWrapper claimed = new ReadOnlyBooleanWrapper();
+    private final StringProperty name = new SimpleStringProperty();
 
     public Reward(String name) {
-        this.name.set(name);
+        this(name, false);
+    }
+
+    public Reward(String name, boolean claimed) {
+        this.name.set(Objects.requireNonNull(name));
+        this.claimed.set(claimed);
     }
 
     public String getName() {
         return name.get();
     }
 
-    public void setName(String name) {
-        this.name.set(name);
-    }
-
     public StringProperty nameProperty() {
-        return this.name;
-    }
-
-    public BooleanProperty claimedProperty() {
-        return this.claimed;
+        return name;
     }
 
     public boolean getClaimed() {
         return claimed.get();
     }
 
-    public void setClaimed(boolean value) {
-        this.claimed.set(value);
+    public ReadOnlyBooleanProperty claimedProperty() {
+        return claimed.getReadOnlyProperty();
     }
+
+    /** Apply the effect before marking success so a failed award remains claimable. */
+    final void claim(UserProfile user) {
+        if (!getClaimed()) {
+            apply(user);
+            claimed.set(true);
+        }
+    }
+
+    /** Ordinary rewards have no numeric effect. */
+    protected void apply(UserProfile user) {}
 }

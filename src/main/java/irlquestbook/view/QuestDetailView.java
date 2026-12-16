@@ -1,209 +1,240 @@
 package irlquestbook.view;
 
 import irlquestbook.model.*;
+
 import javafx.beans.binding.Bindings;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyEvent;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
 
-public class QuestDetailView extends StackPane {
-    private HBox hBox;
-    private VBox lPanel, rPanel;
-    private VBox infoBox, rewardBox, taskBox;
-    private VBox rewardList, taskList;
-
+/**
+ * Modal quest panel. Editing and progression are separate modes for the lifetime of the overlay.
+ */
+public final class QuestDetailView extends StackPane {
+    private final Page page;
+    private final HBox content = new HBox();
     private Quest quest;
-    private QuestBook qb;
+    private final UserProfile user;
+    private final boolean editing;
 
-    public QuestDetailView(StackPane root, Quest quest, QuestBook qb, Runnable onClose) {
-        this.quest = quest;
-        this.qb = qb;
-
-        // set up general structure
-        this.hBox = new HBox();
-        this.lPanel = new VBox();
-        this.rPanel = new VBox();
-        this.hBox.getChildren().add(lPanel);
-        this.hBox.getChildren().add(rPanel);
-
-        // bind size of vBoxes to pane
-        lPanel.prefWidthProperty().bind(this.widthProperty().divide(2));
-        rPanel.prefWidthProperty().bind(this.widthProperty().divide(2));
-
-        // bind size of detail view to root
-        prefWidthProperty().bind(root.widthProperty().multiply(0.9));
-        prefHeightProperty().bind(root.heightProperty().multiply(0.9));
-        maxWidthProperty().bind(root.widthProperty().multiply(0.9));
-        maxHeightProperty().bind(root.heightProperty().multiply(0.9));
-
-        // prevent shrinking to content
-        this.setMinSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-
-        // create close button
-        Button close = new Button("X");
-        close.setOnAction(e -> onClose.run());
-        StackPane.setAlignment(close, Pos.TOP_RIGHT);
-
-        // add hBox and button to stackpane
-        this.getChildren().addAll(hBox, close);
-
-        // set up info box
-        this.infoBox = new VBox(10);
-
-        TextField nameField = new TextField();
-        nameField.textProperty().bindBidirectional(quest.nameProperty());
-        nameField.visibleProperty().bind(qb.editModeProperty());
-        nameField.managedProperty().bind(qb.editModeProperty());
-
-        Label nameLabel = new Label();
-        nameLabel.visibleProperty().bind(qb.editModeProperty().not());
-        nameLabel.managedProperty().bind(qb.editModeProperty().not());
-        nameLabel.textProperty().bind(quest.nameProperty());
-
-        TextArea descField = new TextArea();
-        descField.setWrapText(true);
-        descField.textProperty().bindBidirectional(quest.descriptionProperty());
-        descField.visibleProperty().bind(qb.editModeProperty());
-        descField.managedProperty().bind(qb.editModeProperty());
-        VBox.setMargin(descField, new Insets(0, 0, 12, 0));
-
-        Label descLabel = new Label();
-        descLabel.setWrapText(true);
-        descLabel.visibleProperty().bind(qb.editModeProperty().not());
-        descLabel.managedProperty().bind(qb.editModeProperty().not());
-        descLabel.textProperty().bind(quest.descriptionProperty());
-
-        VBox.setVgrow(descLabel, Priority.ALWAYS);
-        VBox.setVgrow(descField, Priority.ALWAYS);
-
-        this.infoBox.getChildren().addAll(nameLabel, nameField, descLabel, descField);
-
-        // set up reward box
-        Label rewards = new Label("Rewards");
-        this.rewardList = new VBox(10);
-        this.rewardBox = new VBox(15);
-
-        Button claim = new Button("Claim all rewards");
-        claim.visibleProperty().bind(qb.editModeProperty().not());
-        claim.managedProperty().bind(qb.editModeProperty().not());
-        claim.setOnAction(e -> {
-            quest.getRewards().forEach(reward -> {
-                reward.setClaimed(true);
-            });
-        });
-
-        Button addRewardButton = new Button("Add reward");
-        addRewardButton.setMaxWidth(Double.MAX_VALUE);
-        addRewardButton.visibleProperty().bind(qb.editModeProperty());
-        addRewardButton.managedProperty().bind(qb.editModeProperty());
-        addRewardButton.getStyleClass().addAll("generic-btn", "clickable");
-        addRewardButton.setOnAction(e -> {
-            Reward r = new Reward("");
-            quest.getRewards().add(r);
-            addReward(r);
-        });
-
-        // set up reward list
-        quest.getRewards().forEach(reward -> this.addReward(reward));
-        ScrollPane rewardScroll = new ScrollPane(rewardList);
-        rewardScroll.setFitToWidth(true);
-        rewardScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        rewardScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
-
-        this.rewardBox.setMinHeight(Region.USE_PREF_SIZE);
-        this.rewardBox.prefHeightProperty().bind(lPanel.heightProperty().multiply(0.4));
-        VBox.setVgrow(this.infoBox, Priority.ALWAYS);
-
-        this.rewardBox.getChildren().addAll(rewards, rewardScroll, addRewardButton, claim);
-
-        this.lPanel.getChildren().addAll(this.infoBox, this.rewardBox);
-
-        // bind button enable to completed status
-        claim.disableProperty().bind(Bindings.createBooleanBinding(
-                () -> quest.stateProperty().get() != QuestState.COMPLETED
-                        || quest.getRewards().isEmpty(),
-                quest.stateProperty(), quest.getRewards()).or(qb.editModeProperty()));
-
-        // set up task panel
-        Label tasks = new Label("Tasks");
-        this.taskList = new VBox(10);
-        this.taskBox = new VBox(15);
-        Button addSubtaskButton = new Button("Add subtask");
-        addSubtaskButton.setMaxWidth(Double.MAX_VALUE);
-        addSubtaskButton.visibleProperty().bind(qb.editModeProperty());
-        addSubtaskButton.managedProperty().bind(qb.editModeProperty());
-        addSubtaskButton.getStyleClass().addAll("generic-btn", "clickable");
-        addSubtaskButton.setOnAction(e -> {
-            Subtask s = new Subtask("");
-            quest.getSubtasks().add(s);
-            addSubtask(s);
-        });
-
-        // set up task list
-        quest.getSubtasks().forEach(subtask -> addSubtask(subtask));
-
-        ScrollPane taskScroll = new ScrollPane(taskList);
-        taskScroll.setFitToWidth(true);
-        taskScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        taskScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
-
-        this.taskBox.getChildren().addAll(tasks, taskScroll, addSubtaskButton);
-        this.rPanel.getChildren().add(taskBox);
-
-        // add style
-        close.getStyleClass().addAll("close-btn", "clickable");
-        this.getStyleClass().add("quest-detail");
-        nameLabel.getStyleClass().addAll("detail-name", "detail");
-        nameField.getStyleClass().addAll("detail-name");
-        descLabel.getStyleClass().add("detail");
-        descField.getStyleClass().addAll("text-field");
-        claim.getStyleClass().addAll("generic-btn", "clickable");
-        rewards.getStyleClass().add("section-header");
-        tasks.getStyleClass().add("section-header");
-        lPanel.getStyleClass().addAll("panel", "l-panel");
-        rPanel.getStyleClass().add("panel");
-        rewardBox.getStyleClass().add("reward-box");
-        taskList.getStyleClass().add("checkbox-list");
-        rewardList.getStyleClass().add("checkbox-list");
-
-        // center text
-        nameLabel.setAlignment(Pos.CENTER);
-        nameField.setAlignment(Pos.CENTER);
-        nameLabel.setMaxWidth(Double.MAX_VALUE);
-        nameField.setMaxWidth(Double.MAX_VALUE);
-        tasks.setAlignment(Pos.CENTER);
-        tasks.setMaxWidth(Double.MAX_VALUE);
+    public QuestDetailView(StackPane root, Page page, Quest quest, QuestBook book, Runnable close) {
+        this.page = page;
+        user = book.getProfile();
+        editing = book.getEditMode();
+        getStyleClass().add("quest-detail");
+        maxWidthProperty().bind(root.widthProperty().multiply(.9));
+        maxHeightProperty().bind(root.heightProperty().multiply(.9));
+        Button exit = new Button("X");
+        exit.getStyleClass().addAll("close-btn", "clickable");
+        Runnable commit = book.history().beginDetails(page, quest);
+        exit.setOnAction(
+                e -> {
+                    commit.run();
+                    close.run();
+                });
+        StackPane.setAlignment(exit, Pos.TOP_RIGHT);
+        getChildren().addAll(content, exit);
+        showQuest(quest);
     }
 
-    private void addSubtask(Subtask subtask) {
-        SubtaskView row = new SubtaskView(subtask, quest, qb.editModeProperty(), this::deleteSubtask);
-        taskList.getChildren().add(row);
+    /** Replace the contents of the same overlay without changing progress or unlocking quests. */
+    private void showQuest(Quest selected) {
+        quest = selected;
+        VBox left = information();
+        if (editing || !quest.getRewards().isEmpty()) left.getChildren().add(rewards());
+        left.getStyleClass().addAll("panel", "l-panel");
+        VBox right = tasks();
+        if (!editing) {
+            HBox navigation = new HBox(8);
+            page.previousQuest(quest)
+                    .ifPresent(
+                            previous ->
+                                    navigation
+                                            .getChildren()
+                                            .add(navigationButton("Previous quest", previous)));
+            page.nextQuest(quest)
+                    .ifPresent(
+                            next ->
+                                    navigation
+                                            .getChildren()
+                                            .add(navigationButton("Next quest", next)));
+            if (!navigation.getChildren().isEmpty()) right.getChildren().add(navigation);
+        }
+        right.getStyleClass().add("panel");
+        left.prefWidthProperty().bind(widthProperty().divide(2));
+        right.prefWidthProperty().bind(widthProperty().divide(2));
+        content.getChildren().setAll(left, right);
     }
 
-    private void addReward(Reward reward) {
-        RewardView row = new RewardView(reward, quest, qb.editModeProperty(), this::deleteReward);
-        rewardList.getChildren().add(row);
+    private Button navigationButton(String label, Quest destination) {
+        Button action = button(label, () -> showQuest(destination));
+        action.setTooltip(new Tooltip(destination.getName()));
+        action.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(action, Priority.ALWAYS);
+        return action;
     }
 
-    private void deleteSubtask(SubtaskView row) {
-        quest.getSubtasks().remove(row.getSubtask());
-        taskList.getChildren().remove(row);
+    /** Build only the controls needed by the current mode to avoid hidden editor bindings. */
+    private VBox information() {
+        VBox panel = new VBox(10);
+        if (editing) {
+            TextField title = new TextField();
+            title.textProperty().bindBidirectional(quest.nameProperty());
+            EditorLimits.name(title);
+            TextArea text = new TextArea();
+            text.setWrapText(true);
+            text.textProperty().bindBidirectional(quest.descriptionProperty());
+            EditorLimits.description(text);
+            text.setPrefRowCount(4);
+            panel.getChildren().addAll(title, text);
+        } else {
+            Label description = new Label(quest.getDescription());
+            description.setWrapText(true);
+            ScrollPane scroll = new ScrollPane(description);
+            scroll.setFitToWidth(true);
+            scroll.setPrefHeight(100);
+            panel.getChildren().addAll(new Label(quest.getName()), scroll);
+        }
+        panel.getChildren().getFirst().getStyleClass().add("detail-name");
+        return panel;
     }
 
-    private void deleteReward(RewardView row) {
-        quest.getRewards().remove(row.getReward());
-        rewardList.getChildren().remove(row);
+    /** Use the same scroll and action layout for tasks and rewards. */
+    private VBox section(String title, VBox rows) {
+        Label heading = new Label(title);
+        heading.getStyleClass().add("section-header");
+        ScrollPane scroll = new ScrollPane(rows);
+        scroll.setFitToWidth(true);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        VBox section = new VBox(10, heading, scroll);
+        VBox.setVgrow(section, Priority.ALWAYS);
+        return section;
+    }
+
+    private Button button(String title, Runnable action) {
+        Button button = new Button(title);
+        button.getStyleClass().addAll("generic-btn", "clickable");
+        button.setOnAction(e -> action.run());
+        return button;
+    }
+
+    /** Offer manual completion only when there is no checklist to drive progress. */
+    private VBox tasks() {
+        VBox rows = new VBox(10), panel = section("Tasks", rows);
+        quest.getSubtasks().forEach(task -> addTask(rows, task));
+        if (editing) {
+            Button add =
+                    button(
+                            "Add subtask",
+                            () -> {
+                                Subtask task = new Subtask("");
+                                quest.addSubtask(task);
+                                addTask(rows, task);
+                            });
+            add.disableProperty()
+                    .bind(
+                            Bindings.size(quest.getSubtasks())
+                                    .greaterThanOrEqualTo(Quest.MAX_SUBTASKS));
+            panel.getChildren().add(add);
+        } else if (quest.getSubtasks().isEmpty()) {
+            panel.getChildren().add(completionButton(quest));
+        }
+        return panel;
+    }
+
+    /** Keep one action in place as completion changes, even for quests without rewards. */
+    private Button completionButton(Quest selected) {
+        Button action =
+                button(
+                        "",
+                        () -> {
+                            if (selected.isCompleted()) selected.undoCompletion();
+                            else selected.complete();
+                        });
+        action.textProperty()
+                .bind(
+                        Bindings.createStringBinding(
+                                () -> selected.isCompleted() ? "Undo completion" : "Complete quest",
+                                selected.stateProperty()));
+        action.disableProperty()
+                .bind(
+                        selected.stateProperty()
+                                .isEqualTo(QuestState.LOCKED)
+                                .or(
+                                        selected.hasClaimedRewardProperty()
+                                                .and(
+                                                        selected.stateProperty()
+                                                                .isNotEqualTo(
+                                                                        QuestState.AVAILABLE))));
+        return action;
+    }
+
+    private void addTask(VBox rows, Subtask task) {
+        rows.getChildren()
+                .add(
+                        new EditableRow(
+                                task.nameProperty(),
+                                task.completedProperty(),
+                                task.completedProperty()
+                                        .and(quest.hasClaimedRewardProperty())
+                                        .or(quest.stateProperty().isEqualTo(QuestState.LOCKED)),
+                                editing,
+                                () -> quest.toggleSubtask(task),
+                                () -> quest.removeSubtask(task)));
+    }
+
+    /** Individual and bulk actions share the same eligibility checks in the quest model. */
+    private VBox rewards() {
+        VBox rows = new VBox(10), panel = section("Rewards", rows);
+        panel.getStyleClass().add("reward-box");
+        quest.getRewards().forEach(r -> addReward(rows, r));
+        if (editing) {
+            Spinner<Integer> amount = new Spinner<>(1, XP.MAX_AMOUNT, 10);
+            amount.setPrefWidth(110);
+            HBox actions =
+                    new HBox(
+                            5,
+                            button("Add reward", () -> createReward(rows, new Reward(""))),
+                            button(
+                                    "Add XP",
+                                    () ->
+                                            createReward(
+                                                    rows,
+                                                    new XP(
+                                                            amount.getValue() + " XP",
+                                                            amount.getValue(),
+                                                            false))),
+                            amount);
+            actions.disableProperty()
+                    .bind(
+                            Bindings.size(quest.getRewards())
+                                    .greaterThanOrEqualTo(Quest.MAX_REWARDS));
+            panel.getChildren().add(actions);
+        } else {
+            Button claim = button("Claim all rewards", () -> quest.claimAll(user));
+            claim.disableProperty().bind(quest.stateProperty().isNotEqualTo(QuestState.COMPLETED));
+            panel.getChildren().add(claim);
+        }
+        return panel;
+    }
+
+    private void createReward(VBox rows, Reward r) {
+        quest.addReward(r);
+        addReward(rows, r);
+    }
+
+    private void addReward(VBox rows, Reward r) {
+        rows.getChildren()
+                .add(
+                        new EditableRow(
+                                r.nameProperty(),
+                                r.claimedProperty(),
+                                r.claimedProperty()
+                                        .or(
+                                                quest.stateProperty()
+                                                        .isNotEqualTo(QuestState.COMPLETED)),
+                                editing,
+                                () -> quest.claim(r, user),
+                                () -> quest.removeReward(r)));
     }
 }

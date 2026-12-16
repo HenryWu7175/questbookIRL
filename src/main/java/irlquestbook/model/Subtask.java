@@ -5,6 +5,7 @@ import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 
+/** Observable checklist item. A change to completion invalidates the owning quest state. */
 public class Subtask {
     private final StringProperty name = new SimpleStringProperty("");
     private final BooleanProperty completed = new SimpleBooleanProperty(false);

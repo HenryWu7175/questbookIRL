@@ -1,60 +1,43 @@
 package irlquestbook.model;
 
-public class UserProfile {
-    private String username;
-    private int level;
-    private int totalXP;
-    private boolean leveledUp;
-    private double XPMultiplier;
+import javafx.beans.property.*;
 
-    public UserProfile(String username) {
-        this.username = username;
-        this.level = 0;
-        this.totalXP = 0;
-        this.XPMultiplier = 1.0;
-        this.leveledUp = false;
+import java.util.Objects;
+
+/** Persistent player identity and experience. Level one begins at zero XP. */
+public final class UserProfile {
+    public static final int XP_PER_LEVEL = 100;
+    private final String username;
+    private final ReadOnlyLongWrapper total = new ReadOnlyLongWrapper();
+
+    public UserProfile(String username, long xp) {
+        this.username = Objects.requireNonNull(username);
+        if (xp < 0) throw new IllegalArgumentException("Negative XP");
+        total.set(xp);
     }
 
-    //getter
     public String getUsername() {
         return username;
     }
 
-    public int getLevel() {
-        return level;
+    public long getTotalXP() {
+        return total.get();
     }
 
-    public int getTotalXP() {
-        return totalXP;
+    public ReadOnlyLongProperty totalXPProperty() {
+        return total.getReadOnlyProperty();
     }
 
-    public boolean hasLeveledUp() {
-        return leveledUp;
+    public long getLevel() {
+        return 1 + getTotalXP() / XP_PER_LEVEL;
     }
 
-    public double getXPMultiplier() {
-        return XPMultiplier;
+    /** Carry excess XP into the current level, including awards spanning several levels. */
+    public long getLevelXP() {
+        return getTotalXP() % XP_PER_LEVEL;
     }
 
-    //setter
-    public void setUsername(String username) {
-        this.username = username;
-    }
-    public void setXPMultiplier(double XPMultiplier) {
-        this.XPMultiplier = XPMultiplier;
-    }
-    public void addXP(double amount) {
-        this.totalXP += (int) (amount * this.XPMultiplier);
-    }
-
-    public boolean isLeveledUp() {
-        int oldLevel = this.level;
-        this.level = (this.totalXP / 100) + 1; //basic impl
-        if (this.level > oldLevel) {
-            this.leveledUp = true;
-        } else {
-            this.leveledUp = false;
-        }
-        return this.leveledUp;
+    void addXP(int amount) {
+        total.set(Math.addExact(getTotalXP(), amount));
     }
 }

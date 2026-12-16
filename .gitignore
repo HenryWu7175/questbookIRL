@@ -1,4 +1,7 @@
 /target/
+/codex/
+/bin/
+/.venv/
 
 *.class
 
