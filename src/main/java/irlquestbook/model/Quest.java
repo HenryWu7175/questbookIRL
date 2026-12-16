@@ -12,6 +12,9 @@ import java.util.*;
  * enum.
  */
 public final class Quest {
+    public static final int MAX_PREREQUISITES = 50;
+    public static final int MAX_SUBTASKS = 100;
+    public static final int MAX_REWARDS = 50;
     private final UUID id;
     private final StringProperty name = new SimpleStringProperty(),
             description = new SimpleStringProperty();
@@ -154,6 +157,12 @@ public final class Quest {
 
     /** Adding a checklist supersedes any previous manual completion. */
     public void addSubtask(Subtask task) {
+        if (tasks.size() >= MAX_SUBTASKS) throw new IllegalStateException("Subtask limit reached.");
+        restoreSubtask(task);
+    }
+
+    /** Existing saves may contain longer checklists than the editor now permits. */
+    public void restoreSubtask(Subtask task) {
         tasks.add(Objects.requireNonNull(task));
         manual.set(false);
     }
@@ -163,6 +172,14 @@ public final class Quest {
     }
 
     public void addReward(Reward reward) {
+        if (rewards.size() >= MAX_REWARDS) throw new IllegalStateException("Reward limit reached.");
+        if (reward instanceof XP xp && xp.getXpAmount() > XP.MAX_AMOUNT)
+            throw new IllegalArgumentException("XP reward exceeds the limit.");
+        restoreReward(reward);
+    }
+
+    /** Preserve previously saved rewards without granting any XP on load. */
+    public void restoreReward(Reward reward) {
         rewards.add(Objects.requireNonNull(reward));
     }
 

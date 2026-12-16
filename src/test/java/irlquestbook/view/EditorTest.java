@@ -26,6 +26,199 @@ import java.util.concurrent.*;
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
     @Test
+    void taskAndRewardControlsReopenAfterRemoval() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    book.setEditMode(true);
+                    Page page = book.addPage();
+                    Quest q = page.createQuest(0, 0);
+                    QuestDetailView panel =
+                            new QuestDetailView(new StackPane(), page, q, book, () -> {});
+                    Button task = button(panel, "Add subtask");
+                    Button reward = button(panel, "Add reward");
+                    Button xp = button(panel, "Add XP");
+                    Spinner<?> amount = (Spinner<?>) panel.lookup(".spinner");
+                    assertEquals(
+                            100_000,
+                            ((SpinnerValueFactory.IntegerSpinnerValueFactory)
+                                            amount.getValueFactory())
+                                    .getMax());
+                    for (int i = 0; i < 99; i++) q.addSubtask(new Subtask("Step"));
+                    for (int i = 0; i < 49; i++) q.addReward(new Reward("Prize"));
+                    task.fire();
+                    xp.fire();
+                    assertTrue(task.isDisabled());
+                    assertTrue(reward.isDisabled());
+                    assertTrue(xp.isDisabled());
+                    q.removeSubtask(q.getSubtasks().getLast());
+                    q.removeReward(q.getRewards().getLast());
+                    assertFalse(task.isDisabled());
+                    assertFalse(reward.isDisabled());
+                    assertFalse(xp.isDisabled());
+                    return null;
+                });
+    }
+
+    @Test
+    void sharingAppearsOnRowHoverAndCannotPublish() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    book.addPage();
+                    SidebarView sidebar = new SidebarView(book, p -> {}, url -> fail());
+                    Stage stage = new Stage();
+                    stage.setScene(new Scene(sidebar, 200, 550));
+                    sidebar.applyCss();
+                    sidebar.layout();
+                    var shares = sidebar.lookupAll(".share-page");
+                    assertEquals(2, shares.size());
+                    Node share = shares.iterator().next();
+                    for (boolean edit : new boolean[] {false, true}) {
+                        book.setEditMode(edit);
+                        assertFalse(share.isVisible());
+                        share.getParent().fireEvent(mouse(MouseEvent.MOUSE_ENTERED, 10, 10));
+                        assertTrue(share.isVisible());
+                        assertEquals(1, shares.stream().filter(Node::isVisible).count());
+                        share.getParent().fireEvent(mouse(MouseEvent.MOUSE_EXITED, 10, 10));
+                        assertFalse(share.isVisible());
+                    }
+                    ShareDialog dialog = new ShareDialog(stage, book.getPages().getFirst());
+                    DialogPane pane = dialog.getDialogPane();
+                    assertTrue(button(pane, "Send").isDisabled());
+                    assertTrue(button(pane, "Copy link").isDisabled());
+                    ComboBox<?> access =
+                            (ComboBox<?>)
+                                    pane.lookupAll(".combo-box").stream()
+                                            .filter(
+                                                    c ->
+                                                            "General access"
+                                                                    .equals(c.getAccessibleText()))
+                                            .findFirst()
+                                            .orElseThrow();
+                    ComboBox<?> role =
+                            (ComboBox<?>)
+                                    pane.lookupAll(".combo-box").stream()
+                                            .filter(c -> "Link role".equals(c.getAccessibleText()))
+                                            .findFirst()
+                                            .orElseThrow();
+                    assertTrue(role.isDisabled());
+                    access.getSelectionModel().selectLast();
+                    assertFalse(role.isDisabled());
+                    assertEquals(
+                            java.util.List.of("Viewer", "Commenter", "Editor"), role.getItems());
+                    assertTrue(button(pane, "Copy link").isDisabled());
+                    stage.close();
+                    return null;
+                });
+    }
+
+    @Test
+    void editorRejectsOversizedPastesAndAllowsShorteningLegacyText() throws Exception {
+        onFx(
+                () -> {
+                    TextField field = new TextField("x".repeat(Page.MAX_NAME + 2));
+                    EditorLimits.name(field);
+                    field.deleteText(0, 1);
+                    assertEquals(Page.MAX_NAME + 1, field.getLength());
+                    field.deleteText(0, 1);
+                    field.appendText("extra");
+                    assertEquals(Page.MAX_NAME, field.getLength());
+                    TextArea area = new TextArea();
+                    EditorLimits.description(area);
+                    area.appendText("x".repeat(Page.MAX_DESCRIPTION));
+                    area.appendText("extra");
+                    assertEquals(Page.MAX_DESCRIPTION, area.getLength());
+                    return null;
+                });
+    }
+
+    private static void shortcut(Node target, KeyCode code) {
+        boolean mac = System.getProperty("os.name").startsWith("Mac");
+        target.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, !mac, false, mac));
+    }
+
+    @Test
+    void shortcutsCopyMarkersOrWholeChainsAcrossPages() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    Page first = book.getPages().getFirst();
+                    QuestBookView view = new QuestBookView(book, url -> {}, (p, q) -> {});
+                    new Scene(view, 900, 600);
+                    view.applyCss();
+                    view.layout();
+                    PageView map = (PageView) view.lookup(".page");
+                    Node marker = map.lookup(".quest");
+                    marker.fireEvent(mouse(MouseEvent.MOUSE_ENTERED, 80, 135));
+                    shortcut(map, KeyCode.C);
+                    marker.fireEvent(mouse(MouseEvent.MOUSE_EXITED, 80, 135));
+                    map.fireEvent(mouse(MouseEvent.MOUSE_MOVED, 450, 250));
+                    shortcut(map, KeyCode.P);
+                    assertEquals(4, first.getQuests().size());
+                    shortcut(map, KeyCode.V);
+                    assertEquals(5, first.getQuests().size());
+                    assertTrue(first.getQuests().getLast().getPrereqs().isEmpty());
+                    Node connector = map.lookup(".connector-target");
+                    connector.fireEvent(mouse(MouseEvent.MOUSE_ENTERED, 120, 150));
+                    shortcut(map, KeyCode.C);
+                    button(view, "Add Page").fire();
+                    Page second = book.getPages().getLast();
+                    PageView destination = (PageView) view.lookup(".page");
+                    view.applyCss();
+                    view.layout();
+                    shortcut(destination, KeyCode.V);
+                    assertEquals(4, second.getQuests().size());
+                    assertEquals(3, destination.lookupAll(".quest-connector").size());
+                    book.setEditMode(true);
+                    shortcut(view.lookup(".text-field"), KeyCode.V);
+                    assertEquals(4, second.getQuests().size());
+                    shortcut(destination, KeyCode.V);
+                    assertEquals(8, second.getQuests().size());
+                    assertEquals(6, destination.lookupAll(".quest-connector").size());
+                    return null;
+                });
+    }
+
+    @Test
+    void legendAndPageActionsStayFixedAtMinimumWindowSize() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    for (int i = 0; i < 20; i++) book.addPage();
+                    QuestBookView view = new QuestBookView(book, url -> {}, (p, q) -> {});
+                    Scene scene = new Scene(view, 800, 550);
+                    scene.getStylesheets()
+                            .add(getClass().getResource("/style.css").toExternalForm());
+                    view.applyCss();
+                    view.layout();
+                    PageView map = (PageView) view.lookup(".page");
+                    Region legend = (Region) map.lookup(".quest-legend");
+                    assertEquals(4, legend.lookupAll(".legend-swatch").size());
+                    assertNotNull(((Button) legend.lookup(".legend-info")).getOnAction());
+                    assertEquals(12, legend.getLayoutX(), 1);
+                    assertEquals(map.getHeight() - 12, legend.getLayoutY() + legend.getHeight(), 1);
+                    var location = legend.localToScene(0, 0);
+                    map.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 100, 100));
+                    map.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 170, 150));
+                    map.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 170, 150));
+                    assertEquals(location, legend.localToScene(0, 0));
+                    for (boolean edit : new boolean[] {false, true}) {
+                        book.setEditMode(edit);
+                        view.applyCss();
+                        view.layout();
+                        for (String label : java.util.List.of("Add Page", "Import Page")) {
+                            Button control = button(view, label);
+                            assertTrue(control.isVisible());
+                            assertInstanceOf(SidebarView.class, control.getParent());
+                            assertTrue(control.getHeight() >= 39);
+                        }
+                    }
+                    return null;
+                });
+    }
+
+    @Test
     void repeatedCanvasAndQuestPopupsReplaceEachOtherAndDismissOnEmptyClick() throws Exception {
         onFx(
                 () -> {
@@ -140,12 +333,14 @@ class EditorTest {
                     MenuButton account = (MenuButton) sidebar.lookup(".account-menu");
                     assertEquals(javafx.geometry.Side.TOP, account.getPopupSide());
                     assertEquals(
-                            java.util.List.of("Avatar", "Settings", "About the creators"),
+                            java.util.List.of(
+                                    "Account", "Avatar", "Settings", "About the creators"),
                             account.getItems().stream().map(MenuItem::getText).toList());
                     account.getItems().get(0).fire();
                     account.getItems().get(1).fire();
-                    assertTrue(links.isEmpty());
                     account.getItems().get(2).fire();
+                    assertTrue(links.isEmpty());
+                    account.getItems().get(3).fire();
                     assertEquals(java.util.List.of("https://henrywu.carrd.co/"), links);
                     var bounds = account.localToScene(account.getLayoutBounds());
                     var track = bar.localToScene(bar.getLayoutBounds());

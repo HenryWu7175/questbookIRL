@@ -7,6 +7,15 @@ import java.util.*;
 
 /** Owns one directed acyclic quest graph. Edges cannot cross page boundaries. */
 public final class Page {
+    public static final int MAX_QUESTS = 1000;
+    public static final int MAX_NAME = 150;
+    public static final int MAX_DESCRIPTION = 10000;
+
+    /** Keep legacy saves readable even if they already exceed the new editor limit. */
+    public boolean canAdd(int count) {
+        return count >= 0 && count <= MAX_QUESTS - quests.size();
+    }
+
     private final ObservableList<Quest> quests = FXCollections.observableArrayList();
     private final ObservableList<Quest> view = FXCollections.unmodifiableObservableList(quests);
     private final StringProperty name = new SimpleStringProperty("New Page");
@@ -46,6 +55,7 @@ public final class Page {
     }
 
     public Quest createQuest(double x, double y) {
+        if (!canAdd(1)) throw new IllegalStateException("Page is full");
         return restoreQuest(UUID.randomUUID(), "New Quest", "", x, y, false);
     }
 
@@ -67,6 +77,13 @@ public final class Page {
 
     /** Returns false without mutating the graph when an edge is invalid or redundant. */
     public boolean connect(Quest source, Quest dest) {
+        return dest != null
+                && dest.getPrereqs().size() < Quest.MAX_PREREQUISITES
+                && restoreConnection(source, dest);
+    }
+
+    /** Retain existing edges in older saves while still enforcing graph integrity. */
+    public boolean restoreConnection(Quest source, Quest dest) {
         if (source == dest
                 || !quests.contains(source)
                 || !quests.contains(dest)

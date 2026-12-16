@@ -41,6 +41,40 @@
     -fx-background-color: -hex-button-selected-hover;
 }
 
+.share-page {
+    -fx-background-color: transparent;
+    -fx-background-radius: 16;
+    -fx-padding: 7;
+}
+
+.share-page:hover, .share-page:focused {
+    -fx-background-color: -hex-button-hover;
+}
+
+.share-page .ikonli-font-icon, .share-heading .ikonli-font-icon {
+    -fx-icon-color: -hex-border;
+    -fx-icon-size: 17px;
+}
+
+.share-dialog {
+    -fx-background-color: -hex-bg-primary;
+}
+
+.share-dialog .share-heading, .share-dialog .share-label {
+    -fx-font-weight: bold;
+    -fx-text-fill: -hex-border;
+}
+
+.share-dialog .share-heading {
+    -fx-font-size: 19px;
+    -fx-graphic-text-gap: 10;
+}
+
+.share-dialog .text-field {
+    -fx-padding: 6;
+    -fx-background-color: white;
+}
+
 .sidebar {
     -fx-background-color: -hex-bg-secondary;
     -fx-border-color: transparent -hex-border transparent transparent;
@@ -212,19 +246,55 @@
     -fx-border-radius: 0;
 }
 
-.quest:locked {
+.quest-legend {
+    -fx-background-color: -hex-bg-secondary;
+    -fx-background-radius: 6;
+    -fx-border-color: -hex-border;
+    -fx-border-radius: 6;
+    -fx-padding: 7 12 11 12;
+}
+
+.quest-legend .label {
+    -fx-text-fill: #40352B;
+    -fx-font-size: 13px;
+}
+
+.quest-legend .legend-title {
+    -fx-font-weight: bold;
+}
+
+.legend-info {
+    -fx-background-color: transparent;
+    -fx-background-radius: 12;
+    -fx-padding: 3;
+}
+
+.legend-info:hover, .legend-info:focused {
+    -fx-background-color: -hex-button-hover;
+}
+
+.legend-info .ikonli-font-icon {
+    -fx-icon-color: -hex-border;
+    -fx-icon-size: 17px;
+}
+
+.legend-swatch {
+    -fx-border-color: -hex-border;
+}
+
+.quest:locked, .legend-swatch.locked {
     -fx-background-color: gray;
 }
 
-.quest:available {
+.quest:available, .legend-swatch.available {
     -fx-background-color: red;
 }
 
-.quest:completed {
+.quest:completed, .legend-swatch.completed {
     -fx-background-color: cyan;
 }
 
-.quest:claimed {
+.quest:claimed, .legend-swatch.claimed {
     -fx-background-color: green;
 }
 

@@ -9,7 +9,7 @@ import java.util.*;
  * make missing JSON values distinguishable from zero and false.
  */
 public record BookData(Integer version, String username, Long xp, List<PageData> pages) {
-    private static final int VERSION = 2;
+    static final int VERSION = 2;
 
     /** Page and quest order is the display order. */
     record PageData(String name, List<NodeData> quests) {}
@@ -49,7 +49,7 @@ public record BookData(Integer version, String username, Long xp, List<PageData>
                         .toList());
     }
 
-    private static NodeData captureQuest(Quest q) {
+    static NodeData captureQuest(Quest q) {
         return new NodeData(
                 q.getId(),
                 q.getName(),
@@ -80,32 +80,39 @@ public record BookData(Integer version, String username, Long xp, List<PageData>
         for (PageData data : pages) {
             Page page = book.addPage();
             page.setName(data.name);
-            Map<UUID, Quest> local = new HashMap<>();
-            for (NodeData node : data.quests) {
-                if (!ids.add(node.id)) throw new IllegalArgumentException("Duplicate quest ID");
-                Quest q =
-                        page.restoreQuest(
-                                node.id, node.name, node.description, node.x, node.y, node.manual);
-                local.put(node.id, q);
-                for (TaskData t : node.tasks) {
-                    Subtask task = new Subtask(Objects.requireNonNull(t.name));
-                    task.setCompleted(t.completed);
-                    q.addSubtask(task);
-                }
-                for (RewardData r : node.rewards)
-                    q.addReward(
-                            r.xp == 0
-                                    ? new Reward(r.name, r.claimed)
-                                    : new XP(r.name, r.xp, r.claimed));
-            }
-            for (NodeData node : data.quests)
-                for (UUID source : node.prerequisites) {
-                    if (!page.connect(local.get(source), local.get(node.id)))
-                        throw new IllegalArgumentException("Invalid prerequisite for " + node.id);
-                }
+            restoreNodes(page, data.quests, ids);
         }
         // Version 2 records that onboarding has run, even if the user later removes the examples.
         if (version == 1) book.addStarterQuestline();
         return book;
+    }
+
+    /**
+     * Allocate all endpoints before linking them, including forward references and shared parents.
+     */
+    static void restoreNodes(Page page, List<NodeData> quests, Set<UUID> ids) {
+        Map<UUID, Quest> local = new HashMap<>();
+        for (NodeData node : quests) {
+            if (!ids.add(node.id)) throw new IllegalArgumentException("Duplicate quest ID");
+            Quest q =
+                    page.restoreQuest(
+                            node.id, node.name, node.description, node.x, node.y, node.manual);
+            local.put(node.id, q);
+            for (TaskData t : node.tasks) {
+                Subtask task = new Subtask(Objects.requireNonNull(t.name));
+                task.setCompleted(t.completed);
+                q.restoreSubtask(task);
+            }
+            for (RewardData r : node.rewards)
+                q.restoreReward(
+                        r.xp == 0
+                                ? new Reward(r.name, r.claimed)
+                                : XP.restore(r.name, r.xp, r.claimed));
+        }
+        for (NodeData node : quests)
+            for (UUID source : node.prerequisites) {
+                if (!page.restoreConnection(local.get(source), local.get(node.id)))
+                    throw new IllegalArgumentException("Invalid prerequisite for " + node.id);
+            }
     }
 }

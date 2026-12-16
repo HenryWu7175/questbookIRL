@@ -75,9 +75,11 @@ public final class QuestDetailView extends StackPane {
         if (editing) {
             TextField title = new TextField();
             title.textProperty().bindBidirectional(quest.nameProperty());
+            EditorLimits.name(title);
             TextArea text = new TextArea();
             text.setWrapText(true);
             text.textProperty().bindBidirectional(quest.descriptionProperty());
+            EditorLimits.description(text);
             text.setPrefRowCount(4);
             panel.getChildren().addAll(title, text);
         } else {
@@ -115,17 +117,21 @@ public final class QuestDetailView extends StackPane {
     private VBox tasks() {
         VBox rows = new VBox(10), panel = section("Tasks", rows);
         quest.getSubtasks().forEach(task -> addTask(rows, task));
-        if (editing)
-            panel.getChildren()
-                    .add(
-                            button(
-                                    "Add subtask",
-                                    () -> {
-                                        Subtask task = new Subtask("");
-                                        quest.addSubtask(task);
-                                        addTask(rows, task);
-                                    }));
-        else if (quest.getSubtasks().isEmpty()) {
+        if (editing) {
+            Button add =
+                    button(
+                            "Add subtask",
+                            () -> {
+                                Subtask task = new Subtask("");
+                                quest.addSubtask(task);
+                                addTask(rows, task);
+                            });
+            add.disableProperty()
+                    .bind(
+                            Bindings.size(quest.getSubtasks())
+                                    .greaterThanOrEqualTo(Quest.MAX_SUBTASKS));
+            panel.getChildren().add(add);
+        } else if (quest.getSubtasks().isEmpty()) {
             panel.getChildren().add(completionButton(quest));
         }
         return panel;
@@ -178,23 +184,27 @@ public final class QuestDetailView extends StackPane {
         panel.getStyleClass().add("reward-box");
         quest.getRewards().forEach(r -> addReward(rows, r));
         if (editing) {
-            Spinner<Integer> amount = new Spinner<>(1, 10000, 10);
-            amount.setPrefWidth(95);
-            panel.getChildren()
-                    .add(
-                            new HBox(
-                                    5,
-                                    button("Add reward", () -> createReward(rows, new Reward(""))),
-                                    button(
-                                            "Add XP",
-                                            () ->
-                                                    createReward(
-                                                            rows,
-                                                            new XP(
-                                                                    amount.getValue() + " XP",
-                                                                    amount.getValue(),
-                                                                    false))),
-                                    amount));
+            Spinner<Integer> amount = new Spinner<>(1, XP.MAX_AMOUNT, 10);
+            amount.setPrefWidth(110);
+            HBox actions =
+                    new HBox(
+                            5,
+                            button("Add reward", () -> createReward(rows, new Reward(""))),
+                            button(
+                                    "Add XP",
+                                    () ->
+                                            createReward(
+                                                    rows,
+                                                    new XP(
+                                                            amount.getValue() + " XP",
+                                                            amount.getValue(),
+                                                            false))),
+                            amount);
+            actions.disableProperty()
+                    .bind(
+                            Bindings.size(quest.getRewards())
+                                    .greaterThanOrEqualTo(Quest.MAX_REWARDS));
+            panel.getChildren().add(actions);
         } else {
             Button claim = button("Claim all rewards", () -> quest.claimAll(user));
             claim.disableProperty().bind(quest.stateProperty().isNotEqualTo(QuestState.COMPLETED));

@@ -41,6 +41,7 @@ final class EditableRow extends HBox {
         if (editing) {
             TextField field = new TextField();
             field.textProperty().bindBidirectional(name);
+            EditorLimits.name(field);
             HBox.setHgrow(field, Priority.ALWAYS);
             Button remove = new Button("", new FontIcon(Feather.TRASH_2));
             remove.setAccessibleText("Delete row");

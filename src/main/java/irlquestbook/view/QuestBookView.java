@@ -22,6 +22,7 @@ public final class QuestBookView extends BorderPane {
     private final Map<Page, PageView> pages = new HashMap<>();
     private final StackPane canvas = new StackPane();
     private PageView current;
+    private PageView.Copy clipboard;
     private final QuestBook book;
     private final BiConsumer<Page, Quest> open;
 
@@ -79,11 +80,21 @@ public final class QuestBookView extends BorderPane {
         addEventFilter(
                 KeyEvent.KEY_PRESSED,
                 e -> {
-                    if (e.getCode() == KeyCode.ESCAPE && current != null)
-                        current.cancelConnection();
-                    if (e.getCode() == KeyCode.HOME
-                            && current != null
-                            && !(e.getTarget() instanceof TextInputControl)) {
+                    if (current == null
+                            || isDisabled()
+                            || e.getTarget() instanceof TextInputControl) return;
+                    if (e.isShortcutDown() && !e.isAltDown() && !e.isShiftDown()) {
+                        if (e.getCode() == KeyCode.C) {
+                            current.copySelection().ifPresent(copy -> clipboard = copy);
+                            e.consume();
+                        } else if (e.getCode() == KeyCode.V) {
+                            current.paste(clipboard);
+                            e.consume();
+                        }
+                        return;
+                    }
+                    if (e.getCode() == KeyCode.ESCAPE) current.cancelConnection();
+                    if (e.getCode() == KeyCode.HOME) {
                         current.resetPan();
                         e.consume();
                     }

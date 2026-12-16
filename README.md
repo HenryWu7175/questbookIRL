@@ -44,6 +44,40 @@ The bottom-right controls work in both modes. **Crosshair** centers and fits the
 3. To require A before B, choose Connect and click A then B. Escape cancels a pending connection. The trash tool removes a quest or an edge.
 4. Leave edit mode to complete tasks or use **Complete quest** for a quest without subtasks. Finishing a quest unlocks its dependents. Claiming rewards is optional. Each XP reward pays once.
 
+## Copy quests and reuse pages
+
+The **Quest colors** legend stays in the bottom-left corner of the map. Select its **ⓘ** icon for a quick guide.
+
+Hover over a quest to copy just that quest, or hover over a connector to copy the entire highlighted questline. Press **Ctrl+C**, point to a destination on this page or another page, then press **Ctrl+V**. On macOS, use **Command+C** and **Command+V**. The copy stays available until you copy another selection or close the app.
+
+**Add Page** and **Import Page** stay below the scrolling page list in both modes. To save a reusable template, right-click empty space on the map and choose **Save page template...**. To import a page, select **Import Page** and open a template JSON file or an existing `questbook.json`. If the book has several pages, choose one. The app adds it as a new page.
+
+Copies and imports keep quest descriptions, tasks, rewards and connections between the copied quests. A quest copied alone starts without prerequisites. Each copy starts with unchecked tasks, incomplete quests and unclaimed rewards. Your XP stays the same.
+
+Hover over a page in the sidebar and select **Share page** to preview invitation and link permissions. You can try **Restricted** or **Anyone with the link** and choose Viewer, Commenter or Editor. These choices reset when you close the dialog. Sending invitations and copying public links are disabled. Use **Save page template...** to share an independent copy.
+
+### Editing and import limits
+
+| Resource | Maximum |
+|---|---:|
+| Import file size | 5 MB (5,000,000 bytes) |
+| Pages per imported book | 100 |
+| Quests across an imported file | 5,000 |
+| Quests per page | 1,000 |
+| Prerequisites per quest | 50 |
+| Subtasks per quest | 100 |
+| Rewards per quest, including XP rewards | 50 |
+| Page, quest, subtask or reward name | 150 characters |
+| Quest description | 10,000 characters |
+| XP per reward | 100,000 |
+| JSON nesting depth, counting the root | 32 levels |
+| JSON values per imported file | 250,000 |
+| JSON field name length | 128 UTF-16 code units |
+
+**Import Page** checks the entire file before offering a page chooser. Duplicate JSON field names are rejected. If a book exceeds a file limit, export just the desired page and check that it fits the limits.
+
+The editor enforces the per-page, per-quest, text and XP limits. Removing a subtask or reward frees a slot. A paste that exceeds a limit is rejected in full. Older local saves still open so you can shorten text or remove excess items without losing progress.
+
 ## Saves and recovery
 
 The app stores a single book per user at `~/.irlquestbook/questbook.json` (Windows `$HOME\.irlquestbook\questbook.json`). Keep only one copy of the app open for that book. Changed data is saved about every two seconds and flushed on normal window close. Use the window close button before ending a terminal session.

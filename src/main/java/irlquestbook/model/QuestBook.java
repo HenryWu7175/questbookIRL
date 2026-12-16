@@ -44,14 +44,14 @@ public final class QuestBook {
         start.descriptionProperty()
                 .set(
                         "Choose one thing you want to get done today. Click Complete quest. This"
-                            + " square turns green and the next one unlocks.");
+                                + " square turns green and the next one unlocks.");
 
         Quest prepare = page.createQuest(210, 205);
         prepare.nameProperty().set("2. Get ready");
         prepare.descriptionProperty()
                 .set(
                         "Check both tasks. Light blue means a reward is waiting. Claim your XP here"
-                            + " and watch the total in the sidebar.");
+                                + " and watch the total in the sidebar.");
         prepare.addSubtask(new Subtask("Gather what you need"));
         prepare.addSubtask(new Subtask("Set a five-minute timer"));
         prepare.addReward(new XP("Preparation bonus (10 XP)", 10, false));
@@ -61,7 +61,7 @@ public final class QuestBook {
         focus.descriptionProperty()
                 .set(
                         "Work toward your goal until the timer rings. Complete the quest, then"
-                            + " claim each reward separately or use Claim all rewards.");
+                                + " claim each reward separately or use Claim all rewards.");
         focus.addReward(new Reward("Take a short break"));
         focus.addReward(new XP("Focus bonus (25 XP)", 25, false));
 
@@ -70,9 +70,9 @@ public final class QuestBook {
         create.descriptionProperty()
                 .set(
                         "Close this panel. Click the pencil, choose + and click empty space. Use"
-                            + " the pointer to name your quest. Choose Connect and click this"
-                            + " square, then yours. Leave edit mode and complete this quest to"
-                            + " unlock yours.");
+                                + " the pointer to name your quest. Choose Connect and click this"
+                                + " square, then yours. Leave edit mode and complete this quest to"
+                                + " unlock yours.");
         page.connect(start, prepare);
         page.connect(prepare, focus);
         page.connect(focus, create);
@@ -121,8 +121,14 @@ public final class QuestBook {
 
     public Page addPage() {
         Page page = new Page();
-        pages.add(page);
+        addPage(page);
         return page;
+    }
+
+    /** Publish an imported page only after all quests and connections have passed validation. */
+    public void addPage(Page page) {
+        if (pages.contains(page)) throw new IllegalArgumentException("Page already in this book");
+        pages.add(Objects.requireNonNull(page));
     }
 
     public void removePage(Page page) {

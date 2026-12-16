@@ -27,16 +27,17 @@ final class SidebarView extends VBox {
         this.book = book;
         this.show = show;
         getStyleClass().add("sidebar");
-        Button add = new Button("+ Add Page");
-        add.setMaxWidth(Double.MAX_VALUE);
-        add.getStyleClass().addAll("page-btn", "clickable");
-        add.visibleProperty().bind(book.editModeProperty());
-        add.managedProperty().bind(add.visibleProperty());
-        add.setOnAction(e -> book.addPage());
+        Button add = pageAction("Add Page", Feather.PLUS, book::addPage);
+        Button load =
+                pageAction(
+                        "Import Page",
+                        Feather.UPLOAD,
+                        () -> PageFiles.importPage(getScene().getWindow(), book));
         ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
+        scroll.setMinHeight(0);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        getChildren().addAll(scroll, add, experiencePanel(book.getProfile(), openLink));
+        getChildren().addAll(scroll, add, load, experiencePanel(book.getProfile(), openLink));
         book.getPages().forEach(this::append);
         if (!buttons.isEmpty()) select(book.getPages().getFirst());
         book.getPages()
@@ -59,6 +60,16 @@ final class SidebarView extends VBox {
                                         }
                                     }
                                 });
+    }
+
+    /** These actions stay outside the scroll pane so long page lists cannot push them away. */
+    private Button pageAction(String text, Feather icon, Runnable action) {
+        Button button = new Button(text, new FontIcon(icon));
+        button.getStyleClass().addAll("page-btn", "clickable");
+        button.setMaxWidth(Double.MAX_VALUE);
+        button.setMinHeight(Region.USE_PREF_SIZE);
+        button.setOnAction(event -> action.run());
+        return button;
     }
 
     /** Keep level progress visible below the scrolling page list, including in edit mode. */
@@ -115,7 +126,7 @@ final class SidebarView extends VBox {
         return panel;
     }
 
-    /** Open the creator page in the system browser. Avatar and Settings remain placeholders. */
+    /** Only the creator link is active until account services are available. */
     private MenuButton accountMenu(Consumer<String> openLink) {
         MenuItem creators = new MenuItem("About the creators");
         creators.setOnAction(event -> openLink.accept("https://henrywu.carrd.co/"));
@@ -123,6 +134,7 @@ final class SidebarView extends VBox {
                 new MenuButton(
                         "",
                         new FontIcon(Feather.USER),
+                        new MenuItem("Account"),
                         new MenuItem("Avatar"),
                         new MenuItem("Settings"),
                         creators);
@@ -145,6 +157,7 @@ final class SidebarView extends VBox {
         HBox.setHgrow(button, Priority.ALWAYS);
         TextField name = new TextField();
         name.textProperty().bindBidirectional(page.nameProperty());
+        EditorLimits.name(name);
         name.setOnAction(e -> book.setEditMode(false));
         name.setOnMouseClicked(e -> select(page));
         HBox.setHgrow(name, Priority.ALWAYS);
@@ -166,7 +179,21 @@ final class SidebarView extends VBox {
         name.managedProperty().bind(name.visibleProperty());
         delete.visibleProperty().bind(book.editModeProperty());
         delete.managedProperty().bind(delete.visibleProperty());
-        rows.getChildren().add(new HBox(5, button, name, delete));
+        button.setMinWidth(0);
+        name.setMinWidth(0);
+        Button share = new Button("", new FontIcon(Feather.SHARE_2));
+        share.setAccessibleText("Share page");
+        share.getStyleClass().addAll("share-page", "clickable");
+        Tooltip hint = new Tooltip("Share page");
+        hint.getStyleClass().add("quest-tooltip");
+        share.setTooltip(hint);
+        share.setOnAction(e -> new ShareDialog(getScene().getWindow(), page).showAndWait());
+        HBox row = new HBox(3, button, name, share, delete);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setMinHeight(40);
+        share.visibleProperty().bind(row.hoverProperty());
+        share.managedProperty().bind(share.visibleProperty());
+        rows.getChildren().add(row);
         buttons.put(page, button);
     }
 

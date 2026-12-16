@@ -84,6 +84,11 @@ public final class JsonPersistence {
      * fails.
      */
     public void save(BookData data) throws IOException {
+        writeJson(data);
+    }
+
+    /** Page exports use the same temporary-file replacement as the main save. */
+    void writeJson(Object data) throws IOException {
         Files.createDirectories(file.getParent());
         Path temp = Files.createTempFile(file.getParent(), "questbook-", ".tmp");
         try {

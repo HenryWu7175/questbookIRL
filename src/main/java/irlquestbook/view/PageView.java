@@ -1,7 +1,9 @@
 package irlquestbook.view;
 
 import irlquestbook.model.*;
+import irlquestbook.service.PageTemplate;
 
+import javafx.animation.PauseTransition;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
@@ -73,6 +75,16 @@ final class PageView extends Pane {
     private final Group content = new Group();
     private final Scale zoom = new Scale();
     private final HBox controls = new HBox(8);
+    private final QuestLegend legend = new QuestLegend();
+    private Quest hovered;
+    private Point2D pointer;
+    private Point2D previousPaste;
+    private int repeats;
+    private final Label notice = new Label();
+    private final PauseTransition hideNotice = new PauseTransition(Duration.seconds(1.6));
+
+    record Copy(PageTemplate template, Point2D anchor, int size) {}
+
     private Point2D press;
     private Point2D initialOffset;
     private boolean panning;
@@ -124,7 +136,15 @@ final class PageView extends Pane {
                                         + " camera.",
                                 Feather.GRID,
                                 this::formatPage));
-        getChildren().addAll(tooltip, controls);
+        legend.setManaged(false);
+        notice.setMouseTransparent(true);
+        notice.setManaged(false);
+        notice.setVisible(false);
+        notice.getStyleClass().add("quest-tooltip");
+        hideNotice.setOnFinished(e -> notice.setVisible(false));
+        getChildren().addAll(tooltip, controls, legend, notice);
+        addEventFilter(MouseEvent.MOUSE_MOVED, e -> pointer = new Point2D(e.getX(), e.getY()));
+        setOnMouseExited(e -> pointer = null);
         installPanGestures();
         addEventFilter(
                 MouseEvent.MOUSE_PRESSED,
@@ -155,6 +175,71 @@ final class PageView extends Pane {
         book.toolProperty().addListener(toolListener);
     }
 
+    /** Copy the current hover selection, independently of future edits or page changes. */
+    Optional<Copy> copySelection() {
+        List<Quest> selected = hovered == null ? highlighted : List.of(hovered);
+        if (selected.isEmpty()) {
+            notifyUser("Hover over a quest or connector to copy");
+            return Optional.empty();
+        }
+        Quest first = selected.getFirst();
+        Point2D anchor =
+                selected.size() == 1 || pointer == null
+                        ? new Point2D(
+                                first.getX() + QuestView.SIZE / 2,
+                                first.getY() + QuestView.SIZE / 2)
+                        : content.parentToLocal(pointer);
+        previousPaste = null;
+        notifyUser(
+                selected.size() == 1
+                        ? "Quest copied"
+                        : "Questline copied (" + selected.size() + " quests)");
+        return Optional.of(
+                new Copy(PageTemplate.copy(page.getName(), selected), anchor, selected.size()));
+    }
+
+    /**
+     * Paste under the pointer, or in the center when the pointer is over the sidebar. Offset
+     * consecutive copies so they remain individually selectable.
+     */
+    void paste(Copy copy) {
+        if (copy == null) {
+            notifyUser("Copy a quest or connector first");
+            return;
+        }
+        if (!hasRoom(copy.size())) return;
+        Point2D destination =
+                content.parentToLocal(
+                        pointer == null ? new Point2D(getWidth() / 2, getHeight() / 2) : pointer);
+        boolean overSelection = hovered != null || !highlighted.isEmpty();
+        repeats = destination.equals(previousPaste) ? repeats + 1 : overSelection ? 1 : 0;
+        previousPaste = destination;
+        Point2D delta = destination.subtract(copy.anchor()).add(0, repeats * (QuestView.SIZE + 14));
+        cancelConnection();
+        try {
+            copy.template().paste(page, delta.getX(), delta.getY());
+        } catch (IllegalArgumentException invalid) {
+            notifyUser(invalid.getMessage());
+            return;
+        }
+        notifyUser(copy.size() == 1 ? "Quest pasted" : "Questline pasted");
+    }
+
+    private boolean hasRoom(int count) {
+        if (page.canAdd(count)) return true;
+        notifyUser("Each page can hold up to " + Page.MAX_QUESTS + " quests");
+        return false;
+    }
+
+    private void notifyUser(String message) {
+        notice.setText(message);
+        notice.setVisible(true);
+        notice.applyCss();
+        notice.autosize();
+        notice.relocate((getWidth() - notice.getWidth()) / 2, 68);
+        hideNotice.playFromStart();
+    }
+
     /** The canvas and all markers share a single right-click popup at a time. */
     private void showMenu(ContextMenu menu, double x, double y) {
         dismissMenu();
@@ -177,7 +262,9 @@ final class PageView extends Pane {
         boolean editing = book.getEditMode();
         MenuItem toggle = new MenuItem(editing ? "Exit edit mode" : "Enter edit mode");
         toggle.setOnAction(event -> book.setEditMode(!editing));
-        return new ContextMenu(toggle);
+        MenuItem export = new MenuItem("Save page template...");
+        export.setOnAction(event -> PageFiles.exportPage(getScene().getWindow(), page));
+        return new ContextMenu(toggle, export);
     }
 
     /** Keep the controls and tooltip readable at every map scale. */
@@ -185,6 +272,8 @@ final class PageView extends Pane {
     protected void layoutChildren() {
         super.layoutChildren();
         controls.autosize();
+        legend.autosize();
+        legend.relocate(12, getHeight() - legend.getHeight() - 12);
         controls.relocate(
                 getWidth() - controls.getWidth() - 12, getHeight() - controls.getHeight() - 12);
     }
@@ -264,7 +353,10 @@ final class PageView extends Pane {
                             !panning && press.distance(e.getX(), e.getY()) < QuestView.THRESHOLD;
                     press = null;
                     setCursor(null);
-                    if (click && book.getEditMode() && book.getTool() == Tool.CREATE) {
+                    if (click
+                            && book.getEditMode()
+                            && book.getTool() == Tool.CREATE
+                            && hasRoom(1)) {
                         Point2D location = boundedPosition(e.getX(), e.getY());
                         page.createQuest(location.getX(), location.getY());
                     }
@@ -290,6 +382,12 @@ final class PageView extends Pane {
     /** Ignore extractor updates caused by state changes. Only structural changes affect lines. */
     private void addNode(Quest q) {
         QuestView node = new QuestView(q, book, this, tooltip, () -> click(q));
+        node.addEventHandler(MouseEvent.MOUSE_ENTERED, event -> hovered = q);
+        node.addEventHandler(
+                MouseEvent.MOUSE_EXITED,
+                event -> {
+                    if (hovered == q) hovered = null;
+                });
         node.setOnContextMenuRequested(
                 event -> {
                     QuestMenu menu = new QuestMenu(q, book.getProfile(), () -> open.accept(q));
@@ -316,6 +414,7 @@ final class PageView extends Pane {
     }
 
     private void removeNode(Quest q) {
+        if (hovered == q) hovered = null;
         clearLineGesture();
         if (pending == q) cancelConnection();
         q.getPrereqs().removeListener(edgeListeners.remove(q));
@@ -420,7 +519,12 @@ final class PageView extends Pane {
                     pending = q;
                     nodes.get(q).getStyleClass().add("connect-pending");
                 } else {
-                    page.connect(pending, q);
+                    if (q.getPrereqs().size() >= Quest.MAX_PREREQUISITES)
+                        notifyUser(
+                                "A quest can have up to "
+                                        + Quest.MAX_PREREQUISITES
+                                        + " prerequisites");
+                    else page.connect(pending, q);
                     cancelConnection();
                 }
             }
@@ -439,6 +543,7 @@ final class PageView extends Pane {
      * The shared tool property outlives removed pages, so detach its strong listener explicitly.
      */
     void dispose() {
+        hideNotice.stop();
         dismissMenu();
         book.toolProperty().removeListener(toolListener);
         page.getQuests().removeListener(changes);
