@@ -14,7 +14,7 @@ import java.util.Locale;
  * A quest marker. A primary-button press becomes a drag only after passing the movement threshold.
  */
 final class QuestView extends StackPane {
-    private static final double SIZE = 30;
+    static final double SIZE = 30;
     static final double THRESHOLD = 5;
     private final Quest quest;
     private final ChangeListener<QuestState> listener = (obs, old, state) -> styleState(state);
@@ -63,21 +63,17 @@ final class QuestView extends StackPane {
         setOnMouseEntered(
                 e -> {
                     tooltip.setText(quest.getName());
+                    tooltip.autosize();
                     tooltip.toFront();
                     tooltip.setVisible(start == null);
                 });
         setOnMouseExited(e -> tooltip.setVisible(false));
         setOnMouseMoved(
                 e -> {
-                    Point2D p = getParent().sceneToLocal(e.getSceneX(), e.getSceneY());
+                    Point2D p = viewport.sceneToLocal(e.getSceneX(), e.getSceneY());
                     tooltip.relocate(p.getX() + 15, p.getY() + 5);
                     tooltip.setVisible(start == null);
                 });
-    }
-
-    /** Reserve space for the marker even along the bottom and right edges. */
-    static double bound(double position, double extent) {
-        return Math.max(0, Math.min(position, extent - SIZE));
     }
 
     private void styleState(QuestState state) {

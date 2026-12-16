@@ -2,16 +2,24 @@ package irlquestbook.view;
 
 import irlquestbook.model.*;
 
+import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
 import javafx.geometry.Point2D;
 import javafx.scene.Cursor;
 import javafx.scene.Group;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseButton;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.shape.Line;
 import javafx.scene.shape.Rectangle;
+import javafx.scene.transform.Scale;
+
+import org.kordamp.ikonli.feather.Feather;
+import org.kordamp.ikonli.javafx.FontIcon;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -24,6 +32,8 @@ final class PageView extends Pane {
     private final QuestBook book;
     private final Consumer<Quest> open;
     private final Group content = new Group();
+    private final Scale zoom = new Scale();
+    private final HBox controls = new HBox(8);
     private Point2D press;
     private Point2D initialOffset;
     private boolean panning;
@@ -53,11 +63,21 @@ final class PageView extends Pane {
         // The map can extend beyond the viewport without changing the surrounding layout.
         content.setManaged(false);
         content.setPickOnBounds(false);
+        content.getTransforms().add(zoom);
         getChildren().add(content);
         tooltip.getStyleClass().add("quest-tooltip");
         tooltip.setMouseTransparent(true);
         tooltip.setVisible(false);
-        content.getChildren().add(tooltip);
+        tooltip.setManaged(false);
+        controls.setManaged(false);
+        controls.getChildren()
+                .addAll(
+                        mapButton("Focus nearest questline", Feather.CROSSHAIR, this::focusNearest),
+                        mapButton(
+                                "Auto-format all questlines on this page",
+                                Feather.GRID,
+                                this::formatPage));
+        getChildren().addAll(tooltip, controls);
         installPanGestures();
         // All endpoints must exist before drawing the first edge of a restored graph.
         page.getQuests().forEach(this::addNode);
@@ -65,6 +85,60 @@ final class PageView extends Pane {
                 .forEach(dest -> dest.getPrereqs().forEach(source -> connect(source, dest)));
         page.getQuests().addListener(changes);
         book.toolProperty().addListener(toolListener);
+    }
+
+    /** Keep the controls and tooltip readable at every map scale. */
+    @Override
+    protected void layoutChildren() {
+        super.layoutChildren();
+        controls.autosize();
+        controls.relocate(
+                getWidth() - controls.getWidth() - 12, getHeight() - controls.getHeight() - 12);
+    }
+
+    private Button mapButton(String label, Feather icon, Runnable action) {
+        FontIcon graphic = new FontIcon(icon);
+        graphic.setIconSize(22);
+        Button button = new Button("", graphic);
+        button.setAccessibleText(label);
+        button.setTooltip(new Tooltip(label));
+        button.getStyleClass().addAll("edit-toggle", "clickable");
+        button.setPrefSize(40, 40);
+        button.disableProperty().bind(Bindings.isEmpty(page.getQuests()));
+        button.setOnAction(event -> action.run());
+        return button;
+    }
+
+    private void focusNearest() {
+        Point2D center = content.parentToLocal(getWidth() / 2, getHeight() / 2);
+        frame(new QuestlineLayout(page).nearest(center));
+    }
+
+    /** Only formatting changes saved coordinates. Show the complete result immediately. */
+    private void formatPage() {
+        cancelConnection();
+        new QuestlineLayout(page).format();
+        frame(page.getQuests());
+    }
+
+    /** Center the requested markers with room for the toolbar and bottom controls. */
+    private void frame(List<Quest> quests) {
+        if (quests.isEmpty()) return;
+        DoubleSummaryStatistics xs = quests.stream().mapToDouble(Quest::getX).summaryStatistics();
+        DoubleSummaryStatistics ys = quests.stream().mapToDouble(Quest::getY).summaryStatistics();
+        double width = xs.getMax() - xs.getMin() + QuestView.SIZE;
+        double height = ys.getMax() - ys.getMin() + QuestView.SIZE;
+        double scale =
+                Math.min(
+                        1,
+                        Math.min(
+                                Math.max(1, getWidth() - 80) / width,
+                                Math.max(1, getHeight() - 144) / height));
+        zoom.setX(scale);
+        zoom.setY(scale);
+        content.setTranslateX(getWidth() / 2 - (xs.getMin() + width / 2) * scale);
+        content.setTranslateY(getHeight() / 2 - (ys.getMin() + height / 2) * scale);
+        tooltip.setVisible(false);
     }
 
     /** Dragging empty space moves the camera. A short click still belongs to the create tool. */
@@ -104,12 +178,16 @@ final class PageView extends Pane {
 
     /** Clamp in viewport space, then convert to the map coordinates stored in the save. */
     Point2D boundedPosition(double x, double y) {
+        double marker = QuestView.SIZE * zoom.getX();
         return content.parentToLocal(
-                QuestView.bound(x, getWidth()), QuestView.bound(y, getHeight()));
+                Math.max(0, Math.min(x, getWidth() - marker)),
+                Math.max(0, Math.min(y, getHeight() - marker)));
     }
 
     /** Return to the page origin without modifying any quest positions. */
     void resetPan() {
+        zoom.setX(1);
+        zoom.setY(1);
         content.setTranslateX(0);
         content.setTranslateY(0);
     }

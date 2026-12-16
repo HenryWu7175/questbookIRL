@@ -31,6 +31,8 @@ When a quest leads directly to one other quest, **Next quest** opens it in the s
 
 Drag empty space to pan in any direction, with or without edit mode. Press **Home** to return to the original view. Each page remembers its view until you close the app. Panning never moves the saved quests. With the plus tool, click to create a quest or drag to pan.
 
+The bottom-right controls work in both modes. **Crosshair** centers and fits the questline containing the marker nearest the middle of the screen. **Grid** rearranges all questlines on this page and saves the new positions. Straight chains run at 45°. Wider branches fan out to keep siblings separate. Press **Home** to restore the original camera scale and position.
+
 1. Select the pencil to edit. Choose the plus tool and click empty space to add a quest.
 2. Choose the pointer. Click the quest to edit its name, description, tasks or rewards. Drag it to move it.
 3. To require A before B, choose Connect and click A then B. Escape cancels a pending connection. The trash tool removes a quest or an edge.

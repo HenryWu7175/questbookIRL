@@ -21,6 +21,65 @@ import java.util.concurrent.*;
 /** Exercises real JavaFX scene nodes without showing windows. Requires a desktop toolkit. */
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
+    /** Exercise the actual controls, including the transform used for later edits. */
+    @Test
+    void mapControlsStayFixedAndWorkInBothModes() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest other = book.addPage().createQuest(17, 32);
+                    PageView view = new PageView(page, book, q -> {});
+                    new Scene(view, 600, 400);
+                    view.applyCss();
+                    view.layout();
+                    Button focus = mapButton(view, "Focus nearest questline");
+                    Button format = mapButton(view, "Auto-format all questlines on this page");
+                    assertTrue(focus.isDisabled());
+                    assertTrue(format.isDisabled());
+                    var corner = format.localToScene(40, 40);
+                    assertEquals(588, corner.getX(), 1);
+                    assertEquals(388, corner.getY(), 1);
+                    Quest a = page.createQuest(290, 180);
+                    Quest b = page.createQuest(1290, 180);
+                    page.connect(a, b);
+                    page.createQuest(-2000, -1000);
+                    view.layout();
+                    BookData before = BookData.capture(book);
+                    focus.fire();
+                    Node marker = view.lookup(".quest");
+                    assertEquals(before, BookData.capture(book));
+                    assertEquals(40, marker.localToScene(0, 0).getX(), 0.01);
+                    assertEquals(200, marker.localToScene(15, 15).getY(), 0.01);
+                    assertEquals(corner, format.localToScene(40, 40));
+                    assertEquals(
+                            290,
+                            view.boundedPosition(40, marker.localToScene(0, 0).getY()).getX(),
+                            0.01);
+                    format.fire();
+                    assertEquals(90, b.getX() - a.getX());
+                    assertEquals(90, b.getY() - a.getY());
+                    assertEquals(17, other.getX());
+                    assertEquals(32, other.getY());
+                    book.setEditMode(true);
+                    b.xProperty().set(5000);
+                    format.fire();
+                    assertEquals(90, b.getX() - a.getX());
+                    focus.fire();
+                    assertEquals(corner, format.localToScene(40, 40));
+                    view.dispose();
+                    return null;
+                });
+    }
+
+    private static Button mapButton(PageView view, String label) {
+        return view.lookupAll(".button").stream()
+                .filter(n -> label.equals(n.getAccessibleText()))
+                .map(Button.class::cast)
+                .findFirst()
+                .orElseThrow();
+    }
+
     @Test
     void nextQuestFollowsOnlyUnambiguousOutgoingEdges() throws Exception {
         onFx(
