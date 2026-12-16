@@ -5,13 +5,17 @@ import irlquestbook.model.*;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
+import javafx.css.PseudoClass;
 import javafx.geometry.Point2D;
 import javafx.scene.Cursor;
 import javafx.scene.Group;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.shape.Line;
@@ -27,6 +31,12 @@ import java.util.function.Consumer;
 /** Projects a page onto a canvas. The model owns edges and the view owns selection highlights. */
 final class PageView extends Pane {
     private record Edge(Quest source, Quest dest) {}
+
+    private static final PseudoClass HIGHLIGHT = PseudoClass.getPseudoClass("highlighted");
+    private final Map<Quest, Point2D> dragOrigins = new HashMap<>();
+    private List<Quest> highlighted = List.of();
+    private Point2D linePress;
+    private boolean lineMoved;
 
     private final Page page;
     private final QuestBook book;
@@ -79,12 +89,27 @@ final class PageView extends Pane {
                                 this::formatPage));
         getChildren().addAll(tooltip, controls);
         installPanGestures();
+        setOnContextMenuRequested(
+                event -> {
+                    if (event.getTarget() != this) return;
+                    cancelConnection();
+                    canvasMenu().show(this, event.getScreenX(), event.getScreenY());
+                    event.consume();
+                });
         // All endpoints must exist before drawing the first edge of a restored graph.
         page.getQuests().forEach(this::addNode);
         page.getQuests()
                 .forEach(dest -> dest.getPrereqs().forEach(source -> connect(source, dest)));
         page.getQuests().addListener(changes);
         book.toolProperty().addListener(toolListener);
+    }
+
+    /** Offer a mode switch only on empty space. Markers have their own context menu. */
+    ContextMenu canvasMenu() {
+        boolean editing = book.getEditMode();
+        MenuItem toggle = new MenuItem(editing ? "Exit edit mode" : "Enter edit mode");
+        toggle.setOnAction(event -> book.setEditMode(!editing));
+        return new ContextMenu(toggle);
     }
 
     /** Keep the controls and tooltip readable at every map scale. */
@@ -209,6 +234,7 @@ final class PageView extends Pane {
                 change -> {
                     while (change.next()) {
                         if (change.wasUpdated() || change.wasPermutated()) continue;
+                        clearLineGesture();
                         change.getRemoved()
                                 .forEach(
                                         source ->
@@ -222,6 +248,7 @@ final class PageView extends Pane {
     }
 
     private void removeNode(Quest q) {
+        clearLineGesture();
         if (pending == q) cancelConnection();
         q.getPrereqs().removeListener(edgeListeners.remove(q));
         QuestView node = nodes.remove(q);
@@ -234,18 +261,92 @@ final class PageView extends Pane {
     private void connect(Quest source, Quest dest) {
         QuestView from = nodes.get(source), to = nodes.get(dest);
         Line line = new Line();
-        line.setStrokeWidth(3);
+        line.getStyleClass().add("quest-connector");
+        line.setCursor(Cursor.OPEN_HAND);
+        // Keep the line wide enough to grab even when the camera fits a large page.
+        line.strokeWidthProperty().bind(Bindings.divide(4.0, zoom.xProperty()));
         line.startXProperty().bind(from.layoutXProperty().add(from.widthProperty().divide(2)));
         line.startYProperty().bind(from.layoutYProperty().add(from.heightProperty().divide(2)));
         line.endXProperty().bind(to.layoutXProperty().add(to.widthProperty().divide(2)));
         line.endYProperty().bind(to.layoutYProperty().add(to.heightProperty().divide(2)));
-        line.setOnMouseClicked(
+        line.setOnMouseEntered(
                 e -> {
-                    if (e.getButton() == MouseButton.PRIMARY && book.getTool() == Tool.DELETE)
-                        page.disconnect(source, dest);
+                    if (linePress == null) highlightLine(source);
+                });
+        line.setOnMouseExited(
+                e -> {
+                    if (linePress == null) clearLineGesture();
+                });
+        line.setOnMousePressed(
+                e -> {
+                    if (e.getButton() != MouseButton.PRIMARY) return;
+                    if (highlighted.isEmpty()) highlightLine(source);
+                    linePress = new Point2D(e.getSceneX(), e.getSceneY());
+                    for (Quest q : highlighted) dragOrigins.put(q, new Point2D(q.getX(), q.getY()));
+                    line.setCursor(Cursor.CLOSED_HAND);
+                    e.consume();
+                });
+        line.setOnMouseDragged(this::dragQuestline);
+        line.setOnMouseReleased(
+                e -> {
+                    if (linePress == null || e.getButton() != MouseButton.PRIMARY) return;
+                    boolean click =
+                            !lineMoved
+                                    && linePress.distance(e.getSceneX(), e.getSceneY())
+                                            < QuestView.THRESHOLD;
+                    line.setCursor(Cursor.OPEN_HAND);
+                    linePress = null;
+                    lineMoved = false;
+                    dragOrigins.clear();
+                    if (!line.isHover()) clearLineGesture();
+                    if (click && book.getTool() == Tool.DELETE) page.disconnect(source, dest);
+                    e.consume();
                 });
         lines.put(new Edge(source, dest), line);
         content.getChildren().add(0, line);
+    }
+
+    private void highlightLine(Quest source) {
+        clearLineGesture();
+        highlighted = new QuestlineLayout(page).connectedTo(source);
+        setLineEmphasis(true);
+    }
+
+    /** Each edge is visited once through its destination, including edges at forks and merges. */
+    private void setLineEmphasis(boolean active) {
+        for (Quest q : highlighted) {
+            nodes.get(q).highlightQuestline(active);
+            for (Quest parent : q.getPrereqs()) {
+                Line line = lines.get(new Edge(parent, q));
+                if (line != null) line.pseudoClassStateChanged(HIGHLIGHT, active);
+            }
+        }
+    }
+
+    /**
+     * Apply a single map-space delta to the initial positions. Clamping individual markers would
+     * distort the questline when a branch extends beyond the viewport.
+     */
+    private void dragQuestline(MouseEvent event) {
+        if (linePress == null) return;
+        Point2D delta = new Point2D(event.getSceneX(), event.getSceneY()).subtract(linePress);
+        if (!lineMoved && delta.magnitude() < QuestView.THRESHOLD) return;
+        lineMoved = true;
+        Point2D offset = delta.multiply(1 / zoom.getX());
+        dragOrigins.forEach(
+                (quest, origin) -> {
+                    quest.xProperty().set(origin.getX() + offset.getX());
+                    quest.yProperty().set(origin.getY() + offset.getY());
+                });
+        event.consume();
+    }
+
+    private void clearLineGesture() {
+        setLineEmphasis(false);
+        highlighted = List.of();
+        dragOrigins.clear();
+        linePress = null;
+        lineMoved = false;
     }
 
     private void click(Quest q) {

@@ -6,10 +6,12 @@ import irlquestbook.model.*;
 import irlquestbook.service.*;
 
 import javafx.application.Platform;
+import javafx.css.PseudoClass;
 import javafx.scene.*;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.scene.layout.*;
+import javafx.scene.shape.Line;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.*;
@@ -21,6 +23,120 @@ import java.util.concurrent.*;
 /** Exercises real JavaFX scene nodes without showing windows. Requires a desktop toolkit. */
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
+    /** JavaFX lookup matches structural selectors. Inspect the live pseudo-class state directly. */
+    private static long highlighted(PageView view, String selector) {
+        PseudoClass highlight = PseudoClass.getPseudoClass("highlighted");
+        return view.lookupAll(selector).stream()
+                .filter(node -> node.getPseudoClassStates().contains(highlight))
+                .count();
+    }
+
+    @Test
+    void emptyCanvasMenuAndHoverKeepQuestsSeparate() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest a = page.createQuest(10, 10);
+                    Quest b = page.createQuest(110, 10);
+                    Quest c = page.createQuest(110, 110);
+                    Quest d = page.createQuest(210, 60);
+                    page.connect(a, b);
+                    page.connect(a, c);
+                    page.connect(b, d);
+                    page.connect(c, d);
+                    page.connect(page.createQuest(300, 50), page.createQuest(400, 50));
+                    PageView view = new PageView(page, book, q -> fail("Unexpected quest click"));
+                    Scene scene = new Scene(view, 600, 400);
+                    scene.getStylesheets()
+                            .add(getClass().getResource("/style.css").toExternalForm());
+                    view.applyCss();
+                    view.layout();
+                    MenuItem enter = view.canvasMenu().getItems().getFirst();
+                    assertEquals("Enter edit mode", enter.getText());
+                    enter.fire();
+                    assertTrue(book.getEditMode());
+                    view.canvasMenu().getItems().getFirst().fire();
+                    assertFalse(book.getEditMode());
+                    Node marker = view.lookup(".quest");
+                    marker.fireEvent(mouse(MouseEvent.MOUSE_ENTERED, 10));
+                    assertEquals(1, highlighted(view, ".quest"));
+                    view.applyCss();
+                    assertNotNull(marker.getEffect());
+                    marker.fireEvent(mouse(MouseEvent.MOUSE_EXITED, 10));
+                    assertEquals(0, highlighted(view, ".quest"));
+                    Line line =
+                            view.lookupAll(".quest-connector").stream()
+                                    .map(Line.class::cast)
+                                    .filter(l -> l.getStartX() < 250)
+                                    .findFirst()
+                                    .orElseThrow();
+                    line.fireEvent(mouse(MouseEvent.MOUSE_ENTERED, 50));
+                    view.applyCss();
+                    assertEquals(4, highlighted(view, ".quest"));
+                    assertEquals(4, highlighted(view, ".quest-connector"));
+                    assertNotNull(line.getEffect());
+                    line.fireEvent(mouse(MouseEvent.MOUSE_EXITED, 50));
+                    assertEquals(0, highlighted(view, ".quest"));
+                    assertEquals(0, highlighted(view, ".quest-connector"));
+                    view.dispose();
+                    return null;
+                });
+    }
+
+    @Test
+    void connectorDragPreservesBranchesAcrossZoomAndDeleteMode() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = new QuestBook();
+                    Page page = book.addPage();
+                    Quest a = page.createQuest(10, 10);
+                    Quest b = page.createQuest(1020, 10);
+                    Quest c = page.createQuest(150, 150);
+                    Quest other = page.createQuest(5000, 5000);
+                    page.connect(a, b);
+                    page.connect(a, c);
+                    PageView view = new PageView(page, book, q -> fail("Unexpected quest click"));
+                    new Scene(view, 600, 400);
+                    view.applyCss();
+                    view.layout();
+                    Line line =
+                            view.lookupAll("Line").stream()
+                                    .map(Line.class::cast)
+                                    .filter(l -> l.getEndX() > 1000)
+                                    .findFirst()
+                                    .orElseThrow();
+                    mapButton(view, "Focus nearest questline").fire();
+                    // The 1040-wide component is fitted into 520 screen pixels.
+                    line.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 100, 100));
+                    line.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 110, 110));
+                    line.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 140, 120));
+                    line.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 140, 120));
+                    assertEquals(90, a.getX(), 0.001);
+                    assertEquals(50, a.getY(), 0.001);
+                    assertEquals(1100, b.getX(), 0.001);
+                    assertEquals(230, c.getX(), 0.001);
+                    assertEquals(190, c.getY(), 0.001);
+                    assertEquals(5000, other.getX());
+                    assertEquals(5000, other.getY());
+                    view.resetPan();
+                    book.setEditMode(true);
+                    book.setTool(Tool.DELETE);
+                    line.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 100, 100));
+                    line.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 60, 80));
+                    line.fireEvent(mouse(MouseEvent.MOUSE_RELEASED, 60, 80));
+                    assertEquals(50, a.getX(), 0.001);
+                    assertEquals(1060, b.getX(), 0.001);
+                    assertEquals(190, c.getX(), 0.001);
+                    assertTrue(b.getPrereqs().contains(a));
+                    click(line);
+                    assertTrue(b.getPrereqs().isEmpty());
+                    assertTrue(c.getPrereqs().contains(a));
+                    view.dispose();
+                    return null;
+                });
+    }
+
     @Test
     void menuAndDetailsRespectPartialClaims() throws Exception {
         onFx(

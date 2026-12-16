@@ -7,7 +7,7 @@ import javafx.geometry.Point2D;
 
 import java.util.*;
 
-/** Snapshot of page connectivity for navigation and layout. Rebuild only on a button press. */
+/** Snapshot of page connectivity for navigation, selection and layout. */
 final class QuestlineLayout {
     private static final double STEP = 90;
     private static final double GAP = 120;
@@ -25,6 +25,10 @@ final class QuestlineLayout {
                         siblings.add(quest);
                     }
                 });
+    }
+
+    List<Quest> connectedTo(Quest start) {
+        return component(start, new HashSet<>());
     }
 
     /** Traverse both ways so siblings and multiple prerequisites stay in the same questline. */
@@ -51,7 +55,7 @@ final class QuestlineLayout {
                                         center.distance(
                                                 q.getX() + QuestView.SIZE / 2,
                                                 q.getY() + QuestView.SIZE / 2)))
-                .map(q -> component(q, new HashSet<>()))
+                .map(this::connectedTo)
                 .orElseGet(List::of);
     }
 
