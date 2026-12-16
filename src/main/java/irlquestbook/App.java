@@ -47,6 +47,7 @@ public final class App extends Application {
         QuestBookView view =
                 new QuestBookView(
                         book,
+                        getHostServices()::showDocument,
                         (page, q) -> {
                             Region scrim = new Region();
                             scrim.setStyle("-fx-background-color: rgba(0,0,0,0.4);");

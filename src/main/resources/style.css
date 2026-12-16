@@ -130,6 +130,10 @@
 
 .quest-tooltip {
     -fx-background-color: -hex-bg-primary;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-text-fill: #333333;
+    -fx-effect: null;
     -fx-border-color: -hex-border;
     -fx-border-width: 1;
     -fx-border-radius: 3;

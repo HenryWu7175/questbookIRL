@@ -23,7 +23,7 @@ final class SidebarView extends VBox {
     private final Map<Page, Button> buttons = new HashMap<>();
     private Page selected;
 
-    SidebarView(QuestBook book, Consumer<Page> show) {
+    SidebarView(QuestBook book, Consumer<Page> show, Consumer<String> openLink) {
         this.book = book;
         this.show = show;
         getStyleClass().add("sidebar");
@@ -36,7 +36,7 @@ final class SidebarView extends VBox {
         ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        getChildren().addAll(scroll, add, experiencePanel(book.getProfile()));
+        getChildren().addAll(scroll, add, experiencePanel(book.getProfile(), openLink));
         book.getPages().forEach(this::append);
         if (!buttons.isEmpty()) select(book.getPages().getFirst());
         book.getPages()
@@ -62,7 +62,7 @@ final class SidebarView extends VBox {
     }
 
     /** Keep level progress visible below the scrolling page list, including in edit mode. */
-    private VBox experiencePanel(UserProfile profile) {
+    private VBox experiencePanel(UserProfile profile, Consumer<String> openLink) {
         var total = profile.totalXPProperty();
         Label level = new Label("", new FontIcon(Feather.AWARD));
         level.getStyleClass().add("xp-level");
@@ -102,7 +102,7 @@ final class SidebarView extends VBox {
 
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox footer = new HBox(4, remaining, gap, accountMenu());
+        HBox footer = new HBox(4, remaining, gap, accountMenu(openLink));
         footer.setAlignment(Pos.CENTER_LEFT);
         VBox panel = new VBox(8, header, progress, footer);
         panel.getStyleClass().add("xp-panel");
@@ -115,15 +115,17 @@ final class SidebarView extends VBox {
         return panel;
     }
 
-    /** The menu opens above the sidebar footer. Its entries are placeholders for future screens. */
-    private MenuButton accountMenu() {
+    /** Open the creator page in the system browser. Avatar and Settings remain placeholders. */
+    private MenuButton accountMenu(Consumer<String> openLink) {
+        MenuItem creators = new MenuItem("About the creators");
+        creators.setOnAction(event -> openLink.accept("https://henrywu.carrd.co/"));
         MenuButton account =
                 new MenuButton(
                         "",
                         new FontIcon(Feather.USER),
                         new MenuItem("Avatar"),
                         new MenuItem("Settings"),
-                        new MenuItem("About the creators"));
+                        creators);
         account.setAccessibleText("Account");
         account.setTooltip(new Tooltip("Account"));
         account.setPopupSide(Side.TOP);

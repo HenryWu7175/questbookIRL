@@ -18,9 +18,11 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
+import javafx.scene.paint.Color;
 import javafx.scene.shape.Line;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.transform.Scale;
+import javafx.util.Duration;
 
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
@@ -31,6 +33,33 @@ import java.util.function.Consumer;
 /** Projects a page onto a canvas. The model owns edges and the view owns selection highlights. */
 final class PageView extends Pane {
     private record Edge(Quest source, Quest dest) {}
+
+    /** Share endpoints so the wider pointer target follows the visible stroke at every zoom. */
+    private static final class Connector extends Group {
+        private final Line stroke = new Line();
+        private final Line target = new Line();
+
+        Connector(QuestView from, QuestView to, Scale zoom) {
+            stroke.getStyleClass().add("quest-connector");
+            stroke.setMouseTransparent(true);
+            stroke.strokeWidthProperty().bind(Bindings.divide(4.0, zoom.xProperty()));
+            stroke.startXProperty()
+                    .bind(from.layoutXProperty().add(from.widthProperty().divide(2)));
+            stroke.startYProperty()
+                    .bind(from.layoutYProperty().add(from.heightProperty().divide(2)));
+            stroke.endXProperty().bind(to.layoutXProperty().add(to.widthProperty().divide(2)));
+            stroke.endYProperty().bind(to.layoutYProperty().add(to.heightProperty().divide(2)));
+
+            target.getStyleClass().add("connector-target");
+            target.setStroke(Color.TRANSPARENT);
+            target.strokeWidthProperty().bind(Bindings.divide(12.0, zoom.xProperty()));
+            target.startXProperty().bind(stroke.startXProperty());
+            target.startYProperty().bind(stroke.startYProperty());
+            target.endXProperty().bind(stroke.endXProperty());
+            target.endYProperty().bind(stroke.endYProperty());
+            getChildren().addAll(stroke, target);
+        }
+    }
 
     private static final PseudoClass HIGHLIGHT = PseudoClass.getPseudoClass("highlighted");
     private final Map<Quest, Point2D> dragOrigins = new HashMap<>();
@@ -49,9 +78,10 @@ final class PageView extends Pane {
     private boolean panning;
     private final Label tooltip = new Label();
     private final Map<Quest, QuestView> nodes = new HashMap<>();
-    private final Map<Edge, Line> lines = new HashMap<>();
+    private final Map<Edge, Connector> lines = new HashMap<>();
     private final Map<Quest, ListChangeListener<Quest>> edgeListeners = new HashMap<>();
     private Quest pending;
+    private ContextMenu activeMenu;
     private final ChangeListener<Tool> toolListener = (obs, old, value) -> cancelConnection();
     private final ListChangeListener<Quest> changes =
             change -> {
@@ -82,18 +112,39 @@ final class PageView extends Pane {
         controls.setManaged(false);
         controls.getChildren()
                 .addAll(
-                        mapButton("Focus nearest questline", Feather.CROSSHAIR, this::focusNearest),
+                        mapButton(
+                                "Focus nearest questline",
+                                "Auto-position camera\nCenter and fit the nearest questline.",
+                                Feather.CROSSHAIR,
+                                this::focusNearest),
                         mapButton(
                                 "Auto-format all questlines on this page",
+                                "Auto-format page\n"
+                                        + "Rearrange and save quest positions without moving the"
+                                        + " camera.",
                                 Feather.GRID,
                                 this::formatPage));
         getChildren().addAll(tooltip, controls);
         installPanGestures();
+        addEventFilter(
+                MouseEvent.MOUSE_PRESSED,
+                event -> {
+                    if (activeMenu == null) return;
+                    dismissMenu();
+                    // A dismissal click must not also create a quest under the popup.
+                    if (event.getTarget() == this && event.getButton() == MouseButton.PRIMARY) {
+                        event.consume();
+                    }
+                });
+        sceneProperty()
+                .addListener(
+                        (obs, old, scene) -> {
+                            if (scene == null) dismissMenu();
+                        });
         setOnContextMenuRequested(
                 event -> {
                     if (event.getTarget() != this) return;
-                    cancelConnection();
-                    canvasMenu().show(this, event.getScreenX(), event.getScreenY());
+                    showMenu(canvasMenu(), event.getScreenX(), event.getScreenY());
                     event.consume();
                 });
         // All endpoints must exist before drawing the first edge of a restored graph.
@@ -102,6 +153,23 @@ final class PageView extends Pane {
                 .forEach(dest -> dest.getPrereqs().forEach(source -> connect(source, dest)));
         page.getQuests().addListener(changes);
         book.toolProperty().addListener(toolListener);
+    }
+
+    /** The canvas and all markers share a single right-click popup at a time. */
+    private void showMenu(ContextMenu menu, double x, double y) {
+        dismissMenu();
+        cancelConnection();
+        tooltip.setVisible(false);
+        activeMenu = menu;
+        menu.setOnHidden(
+                event -> {
+                    if (activeMenu == menu) activeMenu = null;
+                });
+        menu.show(this, x, y);
+    }
+
+    private void dismissMenu() {
+        if (activeMenu != null) activeMenu.hide();
     }
 
     /** Offer a mode switch only on empty space. Markers have their own context menu. */
@@ -121,12 +189,15 @@ final class PageView extends Pane {
                 getWidth() - controls.getWidth() - 12, getHeight() - controls.getHeight() - 12);
     }
 
-    private Button mapButton(String label, Feather icon, Runnable action) {
+    private Button mapButton(String label, String help, Feather icon, Runnable action) {
         FontIcon graphic = new FontIcon(icon);
         graphic.setIconSize(22);
         Button button = new Button("", graphic);
         button.setAccessibleText(label);
-        button.setTooltip(new Tooltip(label));
+        Tooltip hint = new Tooltip(help);
+        hint.getStyleClass().add("quest-tooltip");
+        hint.setShowDelay(Duration.millis(250));
+        button.setTooltip(hint);
         button.getStyleClass().addAll("edit-toggle", "clickable");
         button.setPrefSize(40, 40);
         button.disableProperty().bind(Bindings.isEmpty(page.getQuests()));
@@ -221,10 +292,8 @@ final class PageView extends Pane {
         QuestView node = new QuestView(q, book, this, tooltip, () -> click(q));
         node.setOnContextMenuRequested(
                 event -> {
-                    tooltip.setVisible(false);
-                    cancelConnection();
                     QuestMenu menu = new QuestMenu(q, book.getProfile(), () -> open.accept(q));
-                    menu.show(node, event.getScreenX(), event.getScreenY());
+                    showMenu(menu, event.getScreenX(), event.getScreenY());
                     event.consume();
                 });
         nodes.put(q, node);
@@ -258,16 +327,9 @@ final class PageView extends Pane {
 
     /** Keep endpoints centered when the user drags either quest. */
     private void connect(Quest source, Quest dest) {
-        QuestView from = nodes.get(source), to = nodes.get(dest);
-        Line line = new Line();
-        line.getStyleClass().add("quest-connector");
+        Connector connector = new Connector(nodes.get(source), nodes.get(dest), zoom);
+        Line line = connector.target;
         line.setCursor(Cursor.OPEN_HAND);
-        // Keep the line wide enough to grab even when the camera fits a large page.
-        line.strokeWidthProperty().bind(Bindings.divide(4.0, zoom.xProperty()));
-        line.startXProperty().bind(from.layoutXProperty().add(from.widthProperty().divide(2)));
-        line.startYProperty().bind(from.layoutYProperty().add(from.heightProperty().divide(2)));
-        line.endXProperty().bind(to.layoutXProperty().add(to.widthProperty().divide(2)));
-        line.endYProperty().bind(to.layoutYProperty().add(to.heightProperty().divide(2)));
         line.setOnMouseEntered(
                 e -> {
                     if (linePress == null) highlightLine(source);
@@ -301,8 +363,8 @@ final class PageView extends Pane {
                     if (click && book.getTool() == Tool.DELETE) page.disconnect(source, dest);
                     e.consume();
                 });
-        lines.put(new Edge(source, dest), line);
-        content.getChildren().add(0, line);
+        lines.put(new Edge(source, dest), connector);
+        content.getChildren().add(0, connector);
     }
 
     private void highlightLine(Quest source) {
@@ -316,8 +378,8 @@ final class PageView extends Pane {
         for (Quest q : highlighted) {
             nodes.get(q).highlightQuestline(active);
             for (Quest parent : q.getPrereqs()) {
-                Line line = lines.get(new Edge(parent, q));
-                if (line != null) line.pseudoClassStateChanged(HIGHLIGHT, active);
+                Connector connector = lines.get(new Edge(parent, q));
+                if (connector != null) connector.stroke.pseudoClassStateChanged(HIGHLIGHT, active);
             }
         }
     }
@@ -377,6 +439,7 @@ final class PageView extends Pane {
      * The shared tool property outlives removed pages, so detach its strong listener explicitly.
      */
     void dispose() {
+        dismissMenu();
         book.toolProperty().removeListener(toolListener);
         page.getQuests().removeListener(changes);
         List.copyOf(nodes.keySet()).forEach(this::removeNode);

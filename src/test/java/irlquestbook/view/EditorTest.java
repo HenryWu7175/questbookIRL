@@ -12,6 +12,8 @@ import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.scene.layout.*;
 import javafx.scene.shape.Line;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.*;
@@ -24,6 +26,97 @@ import java.util.concurrent.*;
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
     @Test
+    void repeatedCanvasAndQuestPopupsReplaceEachOtherAndDismissOnEmptyClick() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    Page page = book.getPages().getFirst();
+                    PageView view = new PageView(page, book, q -> {});
+                    Stage owner = new Stage();
+                    owner.setOpacity(0);
+                    owner.setScene(new Scene(view, 600, 400));
+                    owner.show();
+                    try {
+                        for (Node target :
+                                java.util.List.of(view, view, view.lookup(".quest"), view)) {
+                            target.fireEvent(
+                                    new ContextMenuEvent(
+                                            ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                                            25,
+                                            25,
+                                            owner.getX() + 25,
+                                            owner.getY() + 25,
+                                            false,
+                                            null));
+                            assertEquals(
+                                    1,
+                                    Window.getWindows().stream()
+                                            .filter(ContextMenu.class::isInstance)
+                                            .count());
+                        }
+                        book.setEditMode(true);
+                        book.setTool(Tool.CREATE);
+                        int before = page.getQuests().size();
+                        click(view);
+                        assertTrue(
+                                Window.getWindows().stream()
+                                        .noneMatch(ContextMenu.class::isInstance));
+                        assertEquals(before, page.getQuests().size());
+                        click(view);
+                        assertEquals(before + 1, page.getQuests().size());
+                    } finally {
+                        view.dispose();
+                        owner.close();
+                    }
+                    return null;
+                });
+    }
+
+    @Test
+    void mapTooltipsExplainActionsAndReflectEditMode() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    QuestBookView view = new QuestBookView(book, url -> {}, (page, quest) -> {});
+                    ToggleButton edit =
+                            (ToggleButton)
+                                    view.lookupAll(".edit-toggle").stream()
+                                            .filter(
+                                                    node ->
+                                                            "Edit book"
+                                                                    .equals(
+                                                                            node
+                                                                                    .getAccessibleText()))
+                                            .findFirst()
+                                            .orElseThrow();
+                    assertTrue(edit.getTooltip().getText().startsWith("Enter edit mode"));
+                    edit.fire();
+                    assertTrue(edit.getTooltip().getText().startsWith("Exit edit mode"));
+                    PageView page = (PageView) view.lookup(".page");
+                    for (Tooltip hint :
+                            java.util.List.of(
+                                    edit.getTooltip(),
+                                    mapButton(page, "Focus nearest questline").getTooltip(),
+                                    mapButton(page, "Auto-format all questlines on this page")
+                                            .getTooltip())) {
+                        assertTrue(hint.getStyleClass().contains("quest-tooltip"));
+                        assertEquals(250, hint.getShowDelay().toMillis());
+                    }
+                    assertTrue(
+                            mapButton(page, "Focus nearest questline")
+                                    .getTooltip()
+                                    .getText()
+                                    .contains("Auto-position camera"));
+                    assertTrue(
+                            mapButton(page, "Auto-format all questlines on this page")
+                                    .getTooltip()
+                                    .getText()
+                                    .contains("Auto-format page"));
+                    return null;
+                });
+    }
+
+    @Test
     void sidebarProgressRollsOverAndCarriesExcessExperience() throws Exception {
         onFx(
                 () -> {
@@ -33,7 +126,8 @@ class EditorTest {
                     quest.addReward(first);
                     quest.addReward(new XP("Bonus", 225, false));
                     quest.complete();
-                    SidebarView sidebar = new SidebarView(book, page -> {});
+                    var links = new java.util.ArrayList<String>();
+                    SidebarView sidebar = new SidebarView(book, page -> {}, links::add);
                     Scene scene = new Scene(sidebar, 200, 550);
                     scene.getStylesheets()
                             .add(getClass().getResource("/style.css").toExternalForm());
@@ -48,9 +142,11 @@ class EditorTest {
                     assertEquals(
                             java.util.List.of("Avatar", "Settings", "About the creators"),
                             account.getItems().stream().map(MenuItem::getText).toList());
-                    assertTrue(
-                            account.getItems().stream()
-                                    .allMatch(item -> item.getOnAction() == null));
+                    account.getItems().get(0).fire();
+                    account.getItems().get(1).fire();
+                    assertTrue(links.isEmpty());
+                    account.getItems().get(2).fire();
+                    assertEquals(java.util.List.of("https://henrywu.carrd.co/"), links);
                     var bounds = account.localToScene(account.getLayoutBounds());
                     var track = bar.localToScene(bar.getLayoutBounds());
                     assertTrue(bounds.getMinY() > track.getMaxY());
@@ -120,7 +216,7 @@ class EditorTest {
                     marker.fireEvent(mouse(MouseEvent.MOUSE_EXITED, 10));
                     assertEquals(0, highlighted(view, ".quest"));
                     Line line =
-                            view.lookupAll(".quest-connector").stream()
+                            view.lookupAll(".connector-target").stream()
                                     .map(Line.class::cast)
                                     .filter(l -> l.getStartX() < 250)
                                     .findFirst()
@@ -129,7 +225,7 @@ class EditorTest {
                     view.applyCss();
                     assertEquals(4, highlighted(view, ".quest"));
                     assertEquals(4, highlighted(view, ".quest-connector"));
-                    assertNotNull(line.getEffect());
+                    assertNotNull(line.getParent().lookup(".quest-connector").getEffect());
                     line.fireEvent(mouse(MouseEvent.MOUSE_EXITED, 50));
                     assertEquals(0, highlighted(view, ".quest"));
                     assertEquals(0, highlighted(view, ".quest-connector"));
@@ -155,13 +251,21 @@ class EditorTest {
                     view.applyCss();
                     view.layout();
                     Line line =
-                            view.lookupAll("Line").stream()
+                            view.lookupAll(".connector-target").stream()
                                     .map(Line.class::cast)
                                     .filter(l -> l.getEndX() > 1000)
                                     .findFirst()
                                     .orElseThrow();
+                    Line visible = (Line) line.getParent().lookup(".quest-connector");
+                    assertEquals(4, visible.getStrokeWidth());
+                    assertFalse(visible.contains(500, 30));
+                    assertTrue(line.contains(500, 30));
+                    assertFalse(line.contains(500, 32));
                     mapButton(view, "Focus nearest questline").fire();
                     // The 1040-wide component is fitted into 520 screen pixels.
+                    assertEquals(8, visible.getStrokeWidth(), 0.001);
+                    assertTrue(line.contains(500, 35));
+                    assertFalse(line.contains(500, 39));
                     line.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 100, 100));
                     line.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 110, 110));
                     line.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, 140, 120));
@@ -433,7 +537,7 @@ class EditorTest {
                 () -> {
                     QuestBook book = new QuestBook();
                     for (int i = 0; i < 100; i++) book.addPage().setName("Page " + i);
-                    QuestBookView view = new QuestBookView(book, (page, q) -> {});
+                    QuestBookView view = new QuestBookView(book, url -> {}, (page, q) -> {});
                     new Scene(view, 900, 600);
                     view.applyCss();
                     assertEquals(1, view.cachedPageCount());
@@ -512,7 +616,7 @@ class EditorTest {
                     view.applyCss();
                     view.layout();
                     Node first = view.lookup(".quest");
-                    Node line = view.lookup("Line");
+                    Node line = view.lookup(".quest-connector");
                     assertNotNull(line);
                     BookData before = BookData.capture(book);
                     view.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 100, 100));
@@ -569,7 +673,7 @@ class EditorTest {
                     book.setTool(Tool.CONNECT);
                     click(first);
                     click(second);
-                    assertEquals(1, view.lookupAll("Line").size());
+                    assertEquals(1, view.lookupAll(".quest-connector").size());
                     click(first);
                     book.setTool(Tool.DELETE);
                     click(first);
@@ -577,7 +681,8 @@ class EditorTest {
                     click(second);
                     assertTrue(b.getPrereqs().isEmpty());
                     assertTrue(second.getStyleClass().contains("connect-pending"));
-                    assertNull(view.lookup("Line"));
+                    assertNull(view.lookup(".quest-connector"));
+                    assertNull(view.lookup(".connector-target"));
                     book.setEditMode(false);
                     assertFalse(second.getStyleClass().contains("connect-pending"));
                     view.dispose();

@@ -2,17 +2,20 @@ package irlquestbook.view;
 
 import irlquestbook.model.*;
 
+import javafx.beans.binding.Bindings;
 import javafx.collections.ListChangeListener;
 import javafx.geometry.*;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.scene.layout.*;
+import javafx.util.Duration;
 
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
 import java.util.*;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /** Lazily constructs page canvases and keeps the editor controls above the active one. */
 public final class QuestBookView extends BorderPane {
@@ -22,7 +25,7 @@ public final class QuestBookView extends BorderPane {
     private final QuestBook book;
     private final BiConsumer<Page, Quest> open;
 
-    public QuestBookView(QuestBook book, BiConsumer<Page, Quest> open) {
+    public QuestBookView(QuestBook book, Consumer<String> openLink, BiConsumer<Page, Quest> open) {
         this.book = book;
         this.open = open;
         setCenter(canvas);
@@ -31,7 +34,19 @@ public final class QuestBookView extends BorderPane {
         pencil.setIconSize(24);
         edit.setGraphic(pencil);
         edit.setAccessibleText("Edit book");
-        edit.setTooltip(new Tooltip("Edit book"));
+        Tooltip editHint = new Tooltip();
+        editHint.getStyleClass().add("quest-tooltip");
+        editHint.setShowDelay(Duration.millis(250));
+        editHint.textProperty()
+                .bind(
+                        Bindings.when(book.editModeProperty())
+                                .then(
+                                        "Exit edit mode\n"
+                                            + "Return to completing quests and claiming rewards.")
+                                .otherwise(
+                                        "Enter edit mode\n"
+                                            + "Create, connect, or delete quests and edit pages."));
+        edit.setTooltip(editHint);
         edit.getStyleClass().addAll("edit-toggle", "clickable");
         edit.setPrefSize(40, 40);
         edit.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
@@ -58,7 +73,7 @@ public final class QuestBookView extends BorderPane {
                                             }
                                         }
                                 });
-        SidebarView sidebar = new SidebarView(book, this::select);
+        SidebarView sidebar = new SidebarView(book, this::select, openLink);
         sidebar.prefWidthProperty().bind(widthProperty().multiply(0.25));
         setLeft(sidebar);
         addEventFilter(

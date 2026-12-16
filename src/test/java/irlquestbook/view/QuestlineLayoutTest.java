@@ -14,6 +14,33 @@ import java.util.*;
 /** Geometry tests run without starting the JavaFX desktop toolkit. */
 class QuestlineLayoutTest {
     @Test
+    void formattingKeepsIndividualRootsFixedAcrossBranchesAndMerges() {
+        Page page = new Page();
+        Quest child = page.createQuest(0, 0);
+        Quest first = page.createQuest(-205.5, 120);
+        Quest second = page.createQuest(820, 600);
+        Quest third = page.createQuest(400, 320);
+        Quest joint = page.createQuest(0, 0);
+        Quest isolated = page.createQuest(-115.5, 210);
+        page.connect(first, child);
+        page.connect(second, joint);
+        page.connect(third, joint);
+        new QuestlineLayout(page).format();
+        assertEquals(-205.5, first.getX());
+        assertEquals(120, first.getY());
+        assertEquals(820, second.getX());
+        assertEquals(600, second.getY());
+        assertEquals(400, third.getX());
+        assertEquals(320, third.getY());
+        assertEquals(910, joint.getX());
+        assertEquals(460, joint.getY());
+        assertEquals(-115.5, isolated.getX());
+        assertEquals(210, isolated.getY());
+        assertEquals(-115.5, child.getX());
+        assertNotEquals(isolated.getY(), child.getY());
+    }
+
+    @Test
     void forksAndMergesFormADiamond() {
         Page page = new Page();
         Quest end = page.createQuest(30, 30);
