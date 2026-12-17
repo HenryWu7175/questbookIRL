@@ -20,9 +20,43 @@ When you're finished, restore your previous Java settings.
 
 ## Offline guest mode
 
-The packaged app runs without cloud services, passwords, or an internet connection. After building the Windows package, launch it from the project root with `.\target\release\IRLQuestBook\IRLQuestBook.exe`. For a disposable walkthrough that leaves your save untouched, use `.\target\release\IRLQuestBook\IRLQuestBook.exe --demo`. The account icon opens your local profile. Browser sign-in, registration, recovery and online sharing are previews.
+The packaged app runs without cloud services, passwords, or an internet connection. After building the Windows package, launch it from the project root with `.\target\release\IRLQuestBook\IRLQuestBook.exe`. For a disposable walkthrough that leaves your save untouched, use `.\target\release\IRLQuestBook\IRLQuestBook.exe --demo`. Demo mode always uses a guest profile.
 
 With the project environment active and dependencies already cached, use `mvn -o test` to run tests offline.
+
+## Optional account setup
+
+Skip this section for offline use. No cloud resources are provisioned by the launch scripts.
+
+1. In a dedicated Google Cloud project, enable Identity Platform and the email/password provider. Configure verification and password reset email templates. Obtain the project's client API key for Identity Toolkit and Secure Token requests. The browser uses a random loopback port on `127.0.0.1`. Check API restrictions against both browser and native client calls.
+2. For Google sign-in, configure the [Google provider](https://cloud.google.com/identity-platform/docs/web/google) and OAuth consent screen. Create a separate [Desktop app OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app) and add its client ID to the provider’s allowed external clients. Add test users if required. The desktop binds a temporary `http://127.0.0.1:<port>/` redirect and uses state and PKCE with S256. The provider exchanges the resulting Google ID token using [signInWithIdp](https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp).
+3. Stop any previously running backend with Ctrl+C before rebuilding on Windows. In one PowerShell terminal at the project root, start Docker Desktop and run the commands below. Replace the project ID with your actual ID.
+
+```powershell
+.\.venv\activate.ps1
+$env:QUESTBOOK_PROJECT_ID = 'your-project-id'
+.\scripts\start-backend.ps1
+```
+
+4. In a second PowerShell terminal at the same location, set the same project ID. Leave the two Google client variables unset for email-only use. Supply the desktop client secret only if issued for that desktop client. Keep all configuration outside version control. Never use a service account key or web client secret in the desktop app.
+
+```powershell
+.\.venv\activate.ps1
+$env:QUESTBOOK_PROJECT_ID = 'your-project-id'
+$env:QUESTBOOK_API_KEY = Read-Host 'Identity Platform client API key'
+$env:QUESTBOOK_GOOGLE_CLIENT_ID = Read-Host 'Google desktop client ID (optional)'
+$secret = Read-Host 'Google desktop client secret (optional)' -AsSecureString
+if ($secret.Length) { $env:QUESTBOOK_GOOGLE_CLIENT_SECRET = [System.Net.NetworkCredential]::new('', $secret).Password }
+.\mvnw.cmd -pl desktop -am -Prun-desktop -DskipTests package
+```
+
+The desktop defaults to `http://127.0.0.1:8080`. If you change the API port, set `QUESTBOOK_API_URL` in the desktop terminal too. Remote servers require HTTPS. The backend needs only the project ID for [ID token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens). Its public health check is at [GET /api/v1/health](http://127.0.0.1:8080/api/v1/health). Opening `/api/v1/me` directly without a bearer token should return 401.
+
+### Live checks after configuration
+
+Use a test account on Windows and macOS. Open **Account → Create account**, finish in the browser within five minutes, then follow the email verification link and sign in again. Check recovery using **Recover account**. Test Google sign-in and cancellation. Confirm the desktop shows the verified email. Select **Remember me on this device** during sign-in, restart and choose **Resume saved session**. Verify that signing out removes the saved session. Switch accounts and confirm that the local book and guest XP remain unchanged.
+
+Windows stores DPAPI ciphertext under `~/.irlquestbook/<project-id>.dpapi`. macOS uses a login Keychain item named `irlquestbook.<project-id>`. If the app reports a failed logout cleanup, remove only that credential. Signing out is local to this installation. Other devices and the browser’s Google session remain signed in. Already issued bearer tokens remain valid until expiry.
 
 ## Start the local API
 

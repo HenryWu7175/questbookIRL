@@ -78,7 +78,7 @@ class PageApiIT {
                         .schemas("legacy")
                         .defaultSchema("legacy")
                         .load();
-        assertEquals(1, upgrade.migrate().migrationsExecuted);
+        assertEquals(2, upgrade.migrate().migrationsExecuted);
         assertEquals(0, upgrade.migrate().migrationsExecuted);
         assertEquals(
                 "Old quest",

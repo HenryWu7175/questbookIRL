@@ -22,6 +22,7 @@ final class AccountView extends ScrollPane {
     private final UserProfile guest;
     private final Runnable close;
     private final VBox body = new VBox(16);
+    private final CheckBox remember = new CheckBox("Remember me on this device");
 
     AccountView(
             UserProfile guest,
@@ -42,6 +43,10 @@ final class AccountView extends ScrollPane {
         StackPane frame = new StackPane(body);
         StackPane.setAlignment(body, Pos.TOP_CENTER);
         setContent(frame);
+        sceneProperty()
+                .addListener(
+                        (observable, previous, current) ->
+                                auth.listen(current == null ? null : this::overview));
         if (edit && auth.currentUser().isEmpty()) editProfile();
         else overview();
     }
@@ -121,20 +126,27 @@ final class AccountView extends ScrollPane {
                         metric("Pages", String.valueOf(profile.pages())),
                         metric("Quests finished", profile.completed() + " / " + profile.quests()),
                         metric("Lifetime XP", String.format("%,d", profile.xp())));
-        body.getChildren()
-                .addAll(
-                        row,
-                        label(
-                                "Level "
-                                        + level
-                                        + "   ·   "
-                                        + profile.xp() % Limits.XP_PER_LEVEL
-                                        + " / "
-                                        + Limits.XP_PER_LEVEL
-                                        + " XP",
-                                "profile-label"),
-                        stats,
-                        new Separator());
+        body.getChildren().add(row);
+        if (local)
+            body.getChildren()
+                    .addAll(
+                            label(
+                                    "Level "
+                                            + level
+                                            + "   ·   "
+                                            + profile.xp() % Limits.XP_PER_LEVEL
+                                            + " / "
+                                            + Limits.XP_PER_LEVEL
+                                            + " XP",
+                                    "profile-label"),
+                            stats,
+                            new Separator());
+        if (!auth.message().isBlank())
+            body.getChildren().add(label(auth.message(), "profile-muted"));
+        if (auth.busy()) {
+            if (auth.canCancel()) body.getChildren().add(button("Cancel", auth::cancel));
+            return;
+        }
         if (local) {
             Button sign = button("Sign in", () -> flow(Action.SIGN_IN));
             sign.getStyleClass().add("profile-primary");
@@ -151,6 +163,8 @@ final class AccountView extends ScrollPane {
                                     sign,
                                     button("Create account", () -> flow(Action.REGISTER)),
                                     button("Recover account", () -> flow(Action.RECOVER))));
+            if (auth.available(Action.RESTORE))
+                body.getChildren().add(providerAction("Resume saved session", Action.RESTORE));
             if (!auth.available(Action.SIGN_IN))
                 body.getChildren()
                         .add(label("Cloud sign-in is unavailable in this build.", "profile-muted"));
@@ -215,7 +229,7 @@ final class AccountView extends ScrollPane {
                         save);
     }
 
-    /** Identity Platform will handle credential entry in a browser in Phase 4. */
+    /** Open the system browser so the desktop never handles a password. */
     private void flow(Action action) {
         String title =
                 switch (action) {
@@ -228,11 +242,11 @@ final class AccountView extends ScrollPane {
         String help =
                 switch (action) {
                     case SIGN_IN ->
-                            "Open your cloud profile and shared pages. Your local book stays"
-                                    + " separate.";
+                            "Sign in with a verified email address. Your questbook stays on this"
+                                + " device.";
                     case REGISTER ->
-                            "Create an account to share pages and collaborate. Your local pages"
-                                    + " stay private until you choose to upload them.";
+                            "Create an account and verify your email before signing in. Your local"
+                                + " pages stay private.";
                     case RECOVER ->
                             "Use your verified email address to request a password reset. Local"
                                     + " guest profiles have no password.";
@@ -248,6 +262,12 @@ final class AccountView extends ScrollPane {
                                                 + " information will be sent.",
                                 "profile-muted"),
                         providerAction("Continue in browser", action));
+        if (action != Action.RECOVER && auth.available(Action.RESTORE)) {
+            remember.setStyle("-fx-text-fill: #c8d5e8;");
+            body.getChildren().add(remember);
+        }
+        if (action != Action.RECOVER && auth.available(Action.GOOGLE))
+            body.getChildren().add(providerAction("Continue with Google", Action.GOOGLE));
         if (action == Action.SIGN_IN)
             body.getChildren().add(button("Forgot password?", () -> flow(Action.RECOVER)));
         body.getChildren().add(button("Continue as guest", close));
@@ -258,7 +278,7 @@ final class AccountView extends ScrollPane {
                 button(
                         text,
                         () -> {
-                            auth.start(action);
+                            auth.start(action, remember.isSelected());
                             overview();
                         });
         button.setDisable(!auth.available(action));

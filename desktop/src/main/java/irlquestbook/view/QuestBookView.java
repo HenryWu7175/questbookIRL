@@ -37,7 +37,7 @@ public final class QuestBookView extends BorderPane {
                 SharingService.LOCAL);
     }
 
-    QuestBookView(
+    public QuestBookView(
             QuestBook book,
             Consumer<String> openLink,
             BiConsumer<Page, Quest> open,

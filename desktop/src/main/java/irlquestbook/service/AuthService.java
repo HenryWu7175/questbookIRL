@@ -8,6 +8,8 @@ public interface AuthService {
         SIGN_IN,
         REGISTER,
         RECOVER,
+        GOOGLE,
+        RESTORE,
         SIGN_OUT
     }
 
@@ -17,6 +19,26 @@ public interface AuthService {
 
     /** Launch a provider-managed flow without collecting passwords in JavaFX. */
     void start(Action action);
+
+    default void start(Action action, boolean remember) {
+        start(action);
+    }
+
+    default boolean busy() {
+        return false;
+    }
+
+    default String message() {
+        return "";
+    }
+
+    default void listen(Runnable change) {}
+
+    default void cancel() {}
+
+    default boolean canCancel() {
+        return false;
+    }
 
     AuthService OFFLINE =
             new AuthService() {

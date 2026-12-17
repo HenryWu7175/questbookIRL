@@ -1,5 +1,8 @@
 /** JavaFX desktop application. Gson needs reflection only on persistence records. */
 module irlquestbook {
+    requires java.net.http;
+    requires jdk.httpserver;
+    requires jdk.crypto.ec;
     requires irlquestbook.shared;
     requires javafx.controls;
     requires com.google.gson;

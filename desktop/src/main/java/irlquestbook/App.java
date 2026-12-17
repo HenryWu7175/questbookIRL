@@ -16,6 +16,7 @@ import java.nio.file.*;
 /** Coordinates startup, recovery and shutdown. Only a successfully opened book may autosave. */
 public final class App extends Application {
     private Autosave autosave;
+    private CloudAccount cloud;
     private java.nio.channels.FileChannel session;
 
     @Override
@@ -44,6 +45,8 @@ public final class App extends Application {
         }
         StackPane root = new StackPane(), overlay = new StackPane();
         overlay.setPickOnBounds(false);
+        AccountService guest = AccountService.local(book);
+        if (!demo) cloud = CloudAccount.configured(guest, getHostServices()::showDocument);
         QuestBookView view =
                 new QuestBookView(
                         book,
@@ -59,7 +62,10 @@ public final class App extends Application {
                                             book,
                                             () -> overlay.getChildren().clear());
                             overlay.getChildren().setAll(scrim, details);
-                        });
+                        },
+                        cloud == null ? AuthService.OFFLINE : cloud,
+                        cloud == null ? guest : cloud,
+                        SharingService.LOCAL);
         view.disableProperty()
                 .bind(javafx.beans.binding.Bindings.isNotEmpty(overlay.getChildren()));
         root.getChildren().addAll(view, overlay);
@@ -127,6 +133,7 @@ public final class App extends Application {
 
     @Override
     public void stop() throws IOException {
+        if (cloud != null) cloud.close();
         if (autosave != null) autosave.close();
         if (session != null) session.close();
     }

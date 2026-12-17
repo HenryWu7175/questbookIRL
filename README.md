@@ -35,11 +35,12 @@ Use `mvn -pl backend -am verify` to check backend and shared without JavaFX. The
 
 The desktop still uses its local JSON save. The API has a separate PostgreSQL database and never imports that save on startup. See [run.md](run.md#start-the-local-api) for PowerShell commands and a request example.
 
-The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted development machine.** It treats callers as one sandbox owner and provides no account isolation. The default profile exposes only the health check. Authentication, membership checks and cloud synchronization are later milestones.
+The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted development machine.** Its page endpoints treat callers as one sandbox owner and provide no account isolation. The default profile keeps page routes closed. The health check is public. Both profiles require a verified Identity Platform bearer token for the account endpoint.
 
 | Method | Route | Result |
 |---|---|---|
 | GET | `/api/v1/health` | Database and schema availability |
+| GET | `/api/v1/me` | Caller’s application UUID and verified email. Returns 401 when authentication is disabled or invalid. |
 | POST | `/api/v1/pages` | Create a named page at revision zero |
 | GET | `/api/v1/pages` | Page summaries |
 | GET | `/api/v1/pages/{page}` | Consistent page and quest snapshot |
@@ -62,7 +63,9 @@ New books include the walkthrough. When upgrading a version 1 save, the app reus
 
 The desktop app starts in guest mode. No sign-in, database, API key or network connection is required to use the packaged application. Select the circular icon below the XP bar and choose **Account**. You can view your level, lifetime XP, page count and completed quests. Choose **Edit profile** to change the display name or select one of five avatars. **Save profile** applies your changes to the local book. **Back to quests** or **Escape** returns to the same map.
 
-**Sign in**, **Create account** and **Recover account** open previews. The browser actions remain disabled until Google Cloud Identity Platform is connected. No credentials are collected. The app keeps guest progress on this device and does not upload pages. The sharing preview identifies local pages. Owned and shared pages are reserved for the cloud service.
+With [optional Identity Platform configuration](run.md#optional-account-setup), **Sign in**, **Create account** and **Recover account** open the system browser. Verify your email before signing in, or choose **Continue with Google** when enabled. Passwords go directly to Identity Platform. Spring Security checks the signed ID token before resolving a QuestBook UUID from the issuer and subject. A changed email keeps the same account.
+
+**Remember me on this device** stores a refresh credential using Windows DPAPI or macOS Keychain. Use **Resume saved session** after restarting. **Sign out** clears this device’s session. The editor continues to use the same local guest book, which is visible to anyone using that OS login. Signing in does not upload pages, grant page permissions or sync XP. Sharing remains a preview.
 
 In the detail panel, **Previous quest** and **Next quest** appear when there is exactly one connection in that direction. You can preview locked quests without completing anything. Choose ambiguous paths on the map.
 
