@@ -1,6 +1,7 @@
 package irlquestbook.view;
 
 import irlquestbook.model.Page;
+import irlquestbook.service.SharingService;
 
 import javafx.geometry.*;
 import javafx.scene.control.*;
@@ -13,6 +14,10 @@ import org.kordamp.ikonli.javafx.FontIcon;
 /** Local preview only. No recipients or permissions leave the dialog. */
 final class ShareDialog extends Dialog<Void> {
     ShareDialog(Window owner, Page page) {
+        this(owner, page, SharingService.LOCAL.access(page.getId()));
+    }
+
+    ShareDialog(Window owner, Page page, SharingService.Access permissions) {
         initOwner(owner);
         setTitle("Share page");
         DialogPane pane = getDialogPane();
@@ -26,8 +31,20 @@ final class ShareDialog extends Dialog<Void> {
         title.setMnemonicParsing(false);
         Label status =
                 new Label(
-                        "Preview only. Invitations and links are unavailable. Your page stays"
-                                + " private.");
+                        switch (permissions.scope()) {
+                            case LOCAL ->
+                                    "Local page · Preview only. Your page stays private. Use Save"
+                                            + " page template to share a copy.";
+                            case OWNED ->
+                                    "Owned page · Sharing tools are offline. Changes here are"
+                                            + " previews only.";
+                            case SHARED ->
+                                    "Shared page · "
+                                            + permissions.role()
+                                            + ". Only the owner can manage access.";
+                        });
+        boolean readOnly =
+                permissions.scope() != SharingService.Scope.LOCAL && !permissions.canManage();
         status.setWrapText(true);
         TextField people = new TextField();
         people.setPromptText("Add people by email");
@@ -39,15 +56,18 @@ final class ShareDialog extends Dialog<Void> {
         send.setDisable(true);
         HBox invite = new HBox(8, people, roles("Invitation role"), send);
         invite.setAlignment(Pos.CENTER_LEFT);
+        invite.setDisable(readOnly);
         ComboBox<String> access = new ComboBox<>();
         access.setAccessibleText("General access");
         access.getItems().addAll("Restricted", "Anyone with the link");
-        access.getSelectionModel().selectFirst();
+        access.getSelectionModel()
+                .select(permissions.visibility() == SharingService.Visibility.RESTRICTED ? 0 : 1);
         access.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(access, Priority.ALWAYS);
         ComboBox<String> role = roles("Link role");
         role.disableProperty().bind(access.valueProperty().isEqualTo("Restricted"));
-        HBox permissions = new HBox(8, access, role);
+        HBox linkOptions = new HBox(8, access, role);
+        linkOptions.setDisable(readOnly);
         Button copy = new Button("Copy link", new FontIcon(Feather.LINK));
         copy.setDisable(true);
         VBox body =
@@ -59,7 +79,7 @@ final class ShareDialog extends Dialog<Void> {
                         heading("Invite people"),
                         invite,
                         heading("General access"),
-                        permissions,
+                        linkOptions,
                         copy);
         body.setPadding(new Insets(16, 16, 0, 16));
         pane.setContent(body);

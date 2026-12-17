@@ -23,7 +23,13 @@ Close the app and run `.\.venv\deactivate.ps1` to restore the previous session s
 
 Open **myquests** and click the red square. Follow the four connected quests to practice completing tasks, claiming rewards and adding your own quest. Gray means locked, red means available, light blue means rewards are waiting and green means finished. Quests without rewards turn green as soon as you complete them.
 
-New books include the walkthrough. The first time you open a version 1 save, the app reuses an empty default page or adds one if missing. It leaves a populated default page alone. The next save uses version 2, so older builds cannot open it. You can delete the examples without them returning.
+New books include the walkthrough. When upgrading a version 1 save, the app reuses an empty default page or adds one if missing. It leaves a populated default page alone. Version 2 and 3 books keep their existing pages, even if you deleted the walkthrough.
+
+## Local profile and accounts
+
+The desktop app starts in guest mode. No sign-in, database, API key or network connection is required to use the packaged application. Select the circular icon below the XP bar and choose **Account**. You can view your level, lifetime XP, page count and completed quests. Choose **Edit profile** to change the display name or select one of five avatars. **Save profile** applies your changes to the local book. **Back to quests** or **Escape** returns to the same map.
+
+**Sign in**, **Create account** and **Recover account** open previews. The browser actions remain disabled until Google Cloud Identity Platform is connected. No credentials are collected. The app keeps guest progress on this device and does not upload pages. The sharing preview identifies local pages. Owned and shared pages are reserved for the cloud service.
 
 In the detail panel, **Previous quest** and **Next quest** appear when there is exactly one connection in that direction. You can preview locked quests without completing anything. Choose ambiguous paths on the map.
 
@@ -94,6 +100,10 @@ Hover over a page in the sidebar and select **Share page** to preview invitation
 The editor enforces the per-page, per-quest, text and XP limits. Removing a subtask or reward frees a slot. A paste that exceeds a limit is rejected in full. Older local saves still open so you can shorten text or remove excess items without losing progress.
 
 ## Saves and recovery
+
+Version 3 keeps quest IDs and adds permanent IDs for pages, subtasks and rewards. Opening a valid version 1 or 2 book creates a byte-for-byte backup beside the save named `questbook.json.v1-<uuid>.bak` or `questbook.json.v2-<uuid>.bak`. The app writes the upgrade to a temporary file, reopens and validates it, then atomically replaces the original. Migration runs once. Importing a book as a template leaves its source file alone. Templates exclude the profile and give copied content fresh IDs and progress.
+
+Earlier builds cannot open version 3 saves. Keep the backup if you may need to return to an older build. With the app closed, preserve the current file separately and copy the desired backup to `questbook.json`. The current build will upgrade it again on launch. See [Windows recovery steps](run.md#recover-a-guest-book).
 
 The app stores a single book per user at `~/.irlquestbook/questbook.json` (Windows `$HOME\.irlquestbook\questbook.json`). Keep only one copy of the app open for that book. Changed data is saved about every two seconds and flushed on normal window close. Use the window close button before ending a terminal session.
 

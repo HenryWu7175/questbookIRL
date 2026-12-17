@@ -3,9 +3,16 @@ package irlquestbook.model;
 import javafx.beans.property.*;
 
 import java.util.Objects;
+import java.util.UUID;
 
 /** A named, single-use reward. Only the owning quest initiates claims. */
 public sealed class Reward permits XP {
+    private final UUID id;
+
+    public UUID getId() {
+        return id;
+    }
+
     private final ReadOnlyBooleanWrapper claimed = new ReadOnlyBooleanWrapper();
     private final StringProperty name = new SimpleStringProperty();
 
@@ -14,6 +21,11 @@ public sealed class Reward permits XP {
     }
 
     public Reward(String name, boolean claimed) {
+        this(UUID.randomUUID(), name, claimed);
+    }
+
+    public Reward(UUID id, String name, boolean claimed) {
+        this.id = Objects.requireNonNull(id);
         this.name.set(Objects.requireNonNull(name));
         this.claimed.set(claimed);
     }

@@ -1,6 +1,7 @@
 package irlquestbook.view;
 
 import irlquestbook.model.*;
+import irlquestbook.service.*;
 
 import javafx.beans.binding.Bindings;
 import javafx.collections.ListChangeListener;
@@ -27,6 +28,22 @@ public final class QuestBookView extends BorderPane {
     private final BiConsumer<Page, Quest> open;
 
     public QuestBookView(QuestBook book, Consumer<String> openLink, BiConsumer<Page, Quest> open) {
+        this(
+                book,
+                openLink,
+                open,
+                AuthService.OFFLINE,
+                AccountService.local(book),
+                SharingService.LOCAL);
+    }
+
+    QuestBookView(
+            QuestBook book,
+            Consumer<String> openLink,
+            BiConsumer<Page, Quest> open,
+            AuthService auth,
+            AccountService accounts,
+            SharingService sharing) {
         this.book = book;
         this.open = open;
         setCenter(canvas);
@@ -74,13 +91,38 @@ public final class QuestBookView extends BorderPane {
                                             }
                                         }
                                 });
-        SidebarView sidebar = new SidebarView(book, this::select, openLink);
+        SidebarView sidebar =
+                new SidebarView(
+                        book,
+                        this::select,
+                        openLink,
+                        editProfile -> {
+                            if (current != null) current.cancelConnection();
+                            setCenter(
+                                    new AccountView(
+                                            book.getProfile(),
+                                            auth,
+                                            accounts,
+                                            this::closeAccount,
+                                            editProfile));
+                            getLeft().setDisable(true);
+                            getCenter().requestFocus();
+                        },
+                        sharing);
         sidebar.prefWidthProperty().bind(widthProperty().multiply(0.25));
         setLeft(sidebar);
         addEventFilter(
                 KeyEvent.KEY_PRESSED,
                 e -> {
-                    if (isDisabled() || e.getTarget() instanceof TextInputControl) return;
+                    if (isDisabled()) return;
+                    if (getCenter() != canvas) {
+                        if (e.getCode() == KeyCode.ESCAPE) {
+                            closeAccount();
+                            e.consume();
+                        }
+                        return;
+                    }
+                    if (e.getTarget() instanceof TextInputControl) return;
                     if (book.getEditMode()
                             && e.isShortcutDown()
                             && !e.isAltDown()
@@ -116,6 +158,12 @@ public final class QuestBookView extends BorderPane {
                         e.consume();
                     }
                 });
+    }
+
+    private void closeAccount() {
+        setCenter(canvas);
+        getLeft().setDisable(false);
+        canvas.requestFocus();
     }
 
     private void replay(boolean redo) {

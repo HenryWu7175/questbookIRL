@@ -13,7 +13,7 @@ import java.nio.file.*;
 import java.util.Optional;
 
 /** UTF-8 store. An absent file permits first-run creation, an unreadable file does not. */
-public final class JsonPersistence {
+public final class JsonPersistence implements PageRepository {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private final Path file;
     private final Replace replace;
@@ -61,21 +61,59 @@ public final class JsonPersistence {
         }
     }
 
-    /**
-     * Reconstruct bindings only after parsing. Surface malformed data as a recoverable open
-     * failure.
-     */
-    public Optional<QuestBook> load() throws IOException {
-        try (JsonReader input = new JsonReader(Files.newBufferedReader(file))) {
+    private static BookData read(Path source) throws IOException {
+        try (JsonReader input = new JsonReader(Files.newBufferedReader(source))) {
             BookData data = JSON.getAdapter(BookData.class).read(input);
             if (data == null || input.peek() != JsonToken.END_DOCUMENT) {
-                throw new IOException("Expected exactly one book in " + file);
+                throw new IOException("Expected exactly one book in " + source);
             }
-            return Optional.of(data.restore());
+            return data;
+        } catch (RuntimeException invalid) {
+            throw new IOException("Invalid save at " + source, invalid);
+        }
+    }
+
+    /** A missing source permits first run. A missing backup or staging file must abort startup. */
+    @Override
+    public Optional<QuestBook> load() throws IOException {
+        BookData data;
+        try {
+            data = read(file);
         } catch (NoSuchFileException missing) {
+            if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) throw missing;
             return Optional.empty();
+        }
+        try {
+            QuestBook restored = data.restore();
+            if (data.version() < BookData.VERSION) migrate(data.version(), restored);
+            return Optional.of(restored);
         } catch (RuntimeException invalid) {
             throw new IOException("Invalid save at " + file, invalid);
+        }
+    }
+
+    /** Keep the original bytes and validate the staged graph before committing a migration. */
+    private void migrate(int version, QuestBook restored) throws IOException {
+        Path backup =
+                file.resolveSibling(
+                        file.getFileName()
+                                + ".v"
+                                + version
+                                + "-"
+                                + java.util.UUID.randomUUID()
+                                + ".bak");
+        Files.copy(file, backup);
+        if (Files.mismatch(file, backup) != -1)
+            throw new IOException("Could not verify backup " + backup);
+        BookData upgraded = BookData.capture(restored);
+        Path staged = Files.createTempFile(file.getParent(), "migration-", ".tmp");
+        try {
+            Files.writeString(staged, JSON.toJson(upgraded));
+            if (!BookData.capture(read(staged).restore()).equals(upgraded))
+                throw new IOException("Migration verification failed");
+            replace.move(staged, file);
+        } finally {
+            Files.deleteIfExists(staged);
         }
     }
 

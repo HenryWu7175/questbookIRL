@@ -26,6 +26,136 @@ import java.util.concurrent.*;
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
     @Test
+    void offlineAccountRoutesPreserveMapAndOnlySaveLocalPreferences(@TempDir Path dir)
+            throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    QuestBookView view =
+                            new QuestBookView(
+                                    book,
+                                    url -> fail("Unexpected external link"),
+                                    (p, q) -> fail());
+                    new Scene(view, 800, 550);
+                    view.applyCss();
+                    view.layout();
+                    Node map = view.lookup(".page");
+                    MenuButton menu = (MenuButton) view.lookup(".account-menu");
+                    menu.getItems().getFirst().fire();
+                    view.applyCss();
+                    view.layout();
+                    assertInstanceOf(AccountView.class, view.getCenter());
+                    assertTrue(view.getLeft().isDisabled());
+                    for (String action :
+                            java.util.List.of("Sign in", "Create account", "Recover account")) {
+                        button(view, action).fire();
+                        assertTrue(button(view, "Continue in browser").isDisabled());
+                        assertNull(view.lookup(".password-field"));
+                        button(view, "Back to account").fire();
+                    }
+                    button(view, "Edit profile").fire();
+                    TextField name = (TextField) view.getCenter().lookup(".text-field");
+                    name.setText("   ");
+                    assertTrue(button(view, "Save profile").isDisabled());
+                    name.setText("Reader");
+                    ToggleButton star =
+                            (ToggleButton)
+                                    view.lookupAll(".avatar-choice").stream()
+                                            .filter(n -> "star".equals(n.getAccessibleText()))
+                                            .findFirst()
+                                            .orElseThrow();
+                    star.fire();
+                    button(view, "Save profile").fire();
+                    button(view, "Back to quests").fire();
+                    assertSame(map, view.lookup(".page"));
+                    assertFalse(view.getLeft().isDisabled());
+                    PageRepository store = new JsonPersistence(dir.resolve("guest.json"));
+                    store.save(BookData.capture(book));
+                    var loaded = store.load().orElseThrow().getProfile();
+                    assertEquals("Reader", loaded.getUsername());
+                    assertEquals(UserProfile.Avatar.STAR, loaded.avatarProperty().get());
+                    menu.getItems().get(1).fire();
+                    view.applyCss();
+                    view.layout();
+                    button(view, "Back to account").fire();
+                    button(view, "Sign in").fire();
+                    button(view, "Forgot password?").fire();
+                    button(view, "Continue as guest").fire();
+                    assertSame(map, view.lookup(".page"));
+                    return null;
+                });
+    }
+
+    @Test
+    void testSessionAndSharePermissionsStaySeparateFromGuestData() throws Exception {
+        onFx(
+                () -> {
+                    QuestBook book = QuestBook.starterBook();
+                    BookData before = BookData.capture(book);
+                    var id = java.util.UUID.randomUUID();
+                    AuthService fake =
+                            new AuthService() {
+                                boolean active = true;
+
+                                public java.util.Optional<java.util.UUID> currentUser() {
+                                    return active
+                                            ? java.util.Optional.of(id)
+                                            : java.util.Optional.empty();
+                                }
+
+                                public boolean available(Action action) {
+                                    return action == Action.SIGN_OUT;
+                                }
+
+                                public void start(Action action) {
+                                    assertEquals(Action.SIGN_OUT, action);
+                                    active = false;
+                                }
+                            };
+                    AccountService accounts =
+                            user ->
+                                    user.isPresent()
+                                            ? new AccountService.Profile(
+                                                    "Cloud user",
+                                                    UserProfile.Avatar.STAR,
+                                                    212,
+                                                    3,
+                                                    8,
+                                                    6)
+                                            : AccountService.local(book).profile(user);
+                    SharingService sharing =
+                            page ->
+                                    new SharingService.Access(
+                                            SharingService.Scope.SHARED,
+                                            SharingService.Role.COMMENTER,
+                                            SharingService.Visibility.ANYONE_WITH_LINK);
+                    QuestBookView view =
+                            new QuestBookView(
+                                    book, url -> fail(), (p, q) -> {}, fake, accounts, sharing);
+                    Stage stage = new Stage();
+                    stage.setScene(new Scene(view, 800, 550));
+                    view.applyCss();
+                    view.layout();
+                    assertEquals("Shared page", button(view, "myquests").getTooltip().getText());
+                    Page page = book.getPages().getFirst();
+                    ShareDialog dialog = new ShareDialog(stage, page, sharing.access(page.getId()));
+                    assertTrue(
+                            dialog.getDialogPane().lookupAll(".combo-box").stream()
+                                    .allMatch(Node::isDisabled));
+                    ((MenuButton) view.lookup(".account-menu")).getItems().getFirst().fire();
+                    view.applyCss();
+                    view.layout();
+                    assertTrue(button(view, "Edit profile").isDisabled());
+                    button(view, "Sign out").fire();
+                    assertTrue(fake.currentUser().isEmpty());
+                    assertNotNull(button(view, "Sign in"));
+                    assertEquals(before, BookData.capture(book));
+                    stage.close();
+                    return null;
+                });
+    }
+
+    @Test
     void pageNameTypingAndFormattingAreSeparateUndoSteps() throws Exception {
         onFx(
                 () -> {

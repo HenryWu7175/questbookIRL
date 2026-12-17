@@ -122,6 +122,69 @@
     -fx-font-size: 12px;
 }
 
+.scroll-pane.account-view, .scroll-pane.account-view > .viewport {
+    -fx-background-color: -hex-bg-primary;
+    -fx-padding: 0;
+}
+.account-view .label {
+    -fx-text-fill: #443728;
+}
+.profile-title {
+    -fx-font-size: 26;
+    -fx-font-weight: bold;
+}
+.profile-card {
+    -fx-padding: 16;
+    -fx-background-color: #fff7eb;
+    -fx-border-color: #cfb796;
+    -fx-background-radius: 9;
+    -fx-border-radius: 9;
+}
+.profile-value {
+    -fx-font-size: 20;
+    -fx-font-weight: bold;
+}
+.profile-label {
+    -fx-font-size: 15;
+    -fx-font-weight: bold;
+}
+.profile-muted {
+    -fx-font-size: 13;
+}
+.profile-avatar {
+    -fx-background-radius: 30;
+    -fx-background-color: #40352b;
+}
+.profile-avatar .ikonli-font-icon {
+    -fx-icon-size: 27px;
+    -fx-icon-color: #ffda90;
+}
+.profile-action, .avatar-choice {
+    -fx-background-color: -hex-bg-secondary;
+    -fx-text-fill: #40352b;
+    -fx-font-weight: bold;
+    -fx-padding: 9 13;
+    -fx-background-radius: 6;
+}
+.avatar-choice .ikonli-font-icon {
+    -fx-icon-size: 22px;
+}
+.profile-action:hover, .avatar-choice:hover {
+    -fx-background-color: -hex-button-hover;
+}
+.profile-primary, .avatar-choice:selected {
+    -fx-background-color: -hex-accent-primary;
+}
+.profile-action:focused, .avatar-choice:focused {
+    -fx-effect: dropshadow(gaussian, #9e6e32, 4, 0.2, 0, 0);
+}
+.account-view .text-field {
+    -fx-background-color: #fff7eb;
+    -fx-padding: 9;
+    -fx-border-color: #ad906c;
+    -fx-font-size: 15;
+}
+
 .account-menu {
     -fx-background-color: #FFCA66, #594636;
     -fx-background-insets: 0, 1.5;

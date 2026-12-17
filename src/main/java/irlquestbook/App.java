@@ -108,6 +108,12 @@ public final class App extends Application {
             root.layout();
             if (root.lookupAll(".quest").size() != book.getPages().getFirst().getQuests().size())
                 throw new IllegalStateException("Demo graph did not render");
+            MenuButton account = (MenuButton) root.lookup(".account-menu");
+            account.getItems().getFirst().fire();
+            root.applyCss();
+            root.layout();
+            if (root.lookup(".account-view") == null || root.lookup(".profile-avatar") == null)
+                throw new IllegalStateException("Guest account did not render");
             System.out.println("IRLQuestBook startup OK");
             stage.close();
         }

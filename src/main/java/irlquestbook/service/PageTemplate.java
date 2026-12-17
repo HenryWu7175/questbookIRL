@@ -42,17 +42,21 @@ public final class PageTemplate {
                                                         .filter(selected::contains)
                                                         .toList(),
                                                 q.tasks().stream()
-                                                        .map(t -> new TaskData(t.name(), false))
+                                                        .map(
+                                                                t ->
+                                                                        new TaskData(
+                                                                                null, t.name(),
+                                                                                false))
                                                         .toList(),
                                                 q.rewards().stream()
                                                         .map(
                                                                 r ->
                                                                         new RewardData(
-                                                                                r.name(), false,
-                                                                                r.xp()))
+                                                                                null, r.name(),
+                                                                                false, r.xp()))
                                                         .toList()))
                         .toList();
-        return new PageTemplate(new PageData(name, nodes));
+        return new PageTemplate(new PageData(null, name, nodes));
     }
 
     /** Accept a standalone page or a saved book without running startup migrations. */
@@ -61,22 +65,27 @@ public final class PageTemplate {
         try (JsonReader reader = TemplateInput.open(file)) {
             JsonObject root = gson.getAdapter(JsonElement.class).read(reader).getAsJsonObject();
             List<PageData> pages;
+            boolean legacy = true;
             if (root.has("pages")) {
                 BookData book = gson.fromJson(root, BookData.class);
-                if (book.version() != 1 && book.version() != BookData.VERSION)
+                if (book.version() < 1 || book.version() > BookData.VERSION)
                     throw new IOException("Unsupported quest book version.");
+                legacy = book.version() < BookData.VERSION;
                 pages = book.pages();
             } else {
                 pages = List.of(gson.fromJson(root, PageData.class));
             }
             if (pages.isEmpty()) throw new IOException("The book has no pages.");
             List<PageTemplate> result = new ArrayList<>();
+            Set<UUID> ids = new HashSet<>();
             for (PageData source : pages) {
                 String violation = questLimitViolation(source);
                 if (violation != null) throw new IOException(violation);
                 Page checked = new Page();
                 checked.setName(source.name());
-                BookData.restoreNodes(checked, source.quests(), new HashSet<>());
+                if (!legacy && !ids.add(Objects.requireNonNull(source.id())))
+                    throw new IOException("Duplicate page ID.");
+                BookData.restoreNodes(checked, source.quests(), ids, legacy);
                 result.add(copy(checked.getName(), checked.getQuests()));
             }
             return result;
@@ -145,6 +154,6 @@ public final class PageTemplate {
                                                 q.tasks(),
                                                 q.rewards()))
                         .toList();
-        BookData.restoreNodes(page, nodes, new HashSet<>());
+        BookData.restoreNodes(page, nodes, new HashSet<>(), true);
     }
 }

@@ -7,6 +7,20 @@ import java.util.*;
 
 /** Owns one directed acyclic quest graph. Edges cannot cross page boundaries. */
 public final class Page {
+    private final UUID id;
+
+    public Page() {
+        this(UUID.randomUUID());
+    }
+
+    public Page(UUID id) {
+        this.id = Objects.requireNonNull(id);
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
     public static final int MAX_QUESTS = 1000;
     public static final int MAX_NAME = 150;
     public static final int MAX_DESCRIPTION = 10000;

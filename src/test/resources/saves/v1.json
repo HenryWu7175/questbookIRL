@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "username": "Alex",
+  "xp": 125,
+  "pages": [
+    {
+      "name": "Books",
+      "quests": [
+        {
+          "id": "c4a4d35d-cdd8-415a-84f4-423844c258c9",
+          "name": "Read",
+          "description": "Chapter 2",
+          "x": 35,
+          "y": 45,
+          "manual": false,
+          "prerequisites": [],
+          "tasks": [
+            {
+              "name": "Read two pages",
+              "completed": true
+            }
+          ],
+          "rewards": [
+            {
+              "name": "Bonus",
+              "claimed": true,
+              "xp": 25
+            },
+            {
+              "name": "Tea",
+              "claimed": false,
+              "xp": 0
+            }
+          ]
+        },
+        {
+          "id": "c4a4d35d-cdd8-415a-84f4-423844c258ca",
+          "name": "Summarize",
+          "description": "Chapter 2",
+          "x": 180,
+          "y": 45,
+          "manual": true,
+          "prerequisites": [
+            "c4a4d35d-cdd8-415a-84f4-423844c258c9"
+          ],
+          "tasks": [],
+          "rewards": []
+        }
+      ]
+    }
+  ]
+}

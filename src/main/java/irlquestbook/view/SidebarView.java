@@ -1,6 +1,7 @@
 package irlquestbook.view;
 
 import irlquestbook.model.*;
+import irlquestbook.service.SharingService;
 
 import javafx.beans.binding.Bindings;
 import javafx.collections.ListChangeListener;
@@ -19,6 +20,8 @@ import java.util.function.Consumer;
 /** Keeps page rows in model order, separate from the add button and profile summary. */
 final class SidebarView extends VBox {
     private final QuestBook book;
+    private final Consumer<Boolean> openAccount;
+    private final SharingService sharing;
     private final Consumer<Page> show;
     private final VBox rows = new VBox();
     private final Map<Page, Button> buttons = new HashMap<>();
@@ -28,6 +31,17 @@ final class SidebarView extends VBox {
     private final ScrollPane scroll = new ScrollPane(rows);
 
     SidebarView(QuestBook book, Consumer<Page> show, Consumer<String> openLink) {
+        this(book, show, openLink, edit -> {}, SharingService.LOCAL);
+    }
+
+    SidebarView(
+            QuestBook book,
+            Consumer<Page> show,
+            Consumer<String> openLink,
+            Consumer<Boolean> openAccount,
+            SharingService sharing) {
+        this.openAccount = openAccount;
+        this.sharing = sharing;
         this.book = book;
         this.show = show;
         getStyleClass().add("sidebar");
@@ -144,18 +158,20 @@ final class SidebarView extends VBox {
         return panel;
     }
 
-    /** Only the creator link is active until account services are available. */
+    /** Keep guest profile preferences available without a cloud connection. */
     private MenuButton accountMenu(Consumer<String> openLink) {
         MenuItem creators = new MenuItem("About the creators");
         creators.setOnAction(event -> openLink.accept("https://henrywu.carrd.co/"));
-        MenuButton account =
-                new MenuButton(
-                        "",
-                        new FontIcon(Feather.USER),
-                        new MenuItem("Account"),
-                        new MenuItem("Avatar"),
-                        new MenuItem("Settings"),
-                        creators);
+        MenuItem profile = new MenuItem("Account");
+        profile.setOnAction(e -> openAccount.accept(false));
+        MenuItem avatar = new MenuItem("Avatar");
+        avatar.setOnAction(e -> openAccount.accept(true));
+        MenuItem settings = new MenuItem("Settings");
+        settings.setDisable(true);
+        MenuButton account = new MenuButton("", null, profile, avatar, settings, creators);
+        var choice = book.getProfile().avatarProperty();
+        account.graphicProperty()
+                .bind(Bindings.createObjectBinding(() -> AccountView.icon(choice.get()), choice));
         account.setAccessibleText("Account");
         account.setTooltip(new Tooltip("Account"));
         account.setPopupSide(Side.TOP);
@@ -169,6 +185,16 @@ final class SidebarView extends VBox {
     private void append(Page page) {
         Button button = new Button();
         button.textProperty().bind(page.nameProperty());
+        var access = sharing.access(page.getId());
+        String location =
+                switch (access.scope()) {
+                    case LOCAL -> "Local";
+                    case OWNED -> "Owned";
+                    case SHARED -> "Shared";
+                };
+        button.setTooltip(new Tooltip(location + " page"));
+        if (access.scope() != SharingService.Scope.LOCAL)
+            button.setGraphic(new FontIcon(access.canManage() ? Feather.CLOUD : Feather.USERS));
         button.setOnAction(e -> select(page));
         button.setMaxWidth(Double.MAX_VALUE);
         button.getStyleClass().addAll("page-btn", "clickable");
@@ -211,7 +237,10 @@ final class SidebarView extends VBox {
         Tooltip hint = new Tooltip("Share page");
         hint.getStyleClass().add("quest-tooltip");
         share.setTooltip(hint);
-        share.setOnAction(e -> new ShareDialog(getScene().getWindow(), page).showAndWait());
+        share.setOnAction(
+                e ->
+                        new ShareDialog(getScene().getWindow(), page, sharing.access(page.getId()))
+                                .showAndWait());
         HBox row = new HBox(3, button, name, share, delete);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setMinHeight(40);

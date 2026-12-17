@@ -5,12 +5,26 @@ import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 
+import java.util.Objects;
+import java.util.UUID;
+
 /** Observable checklist item. A change to completion invalidates the owning quest state. */
 public class Subtask {
+    private final UUID id;
+
+    public UUID getId() {
+        return id;
+    }
+
     private final StringProperty name = new SimpleStringProperty("");
     private final BooleanProperty completed = new SimpleBooleanProperty(false);
 
     public Subtask(String name) {
+        this(UUID.randomUUID(), name);
+    }
+
+    public Subtask(UUID id, String name) {
+        this.id = Objects.requireNonNull(id);
         this.name.set(name);
     }
 

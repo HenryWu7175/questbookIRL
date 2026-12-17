@@ -12,7 +12,7 @@ import java.util.function.Consumer;
 /** Samples the model on the FX thread, coalescing edits while a disk write is in progress. */
 public final class Autosave implements AutoCloseable {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final JsonPersistence store;
+    private final PageRepository store;
     private final QuestBook book;
     private final Consumer<String> report;
     private final Timeline timer;
@@ -20,7 +20,7 @@ public final class Autosave implements AutoCloseable {
     private BookData submitted;
     private boolean warned;
 
-    public Autosave(QuestBook book, JsonPersistence store, Consumer<String> report) {
+    public Autosave(QuestBook book, PageRepository store, Consumer<String> report) {
         this.book = book;
         this.store = store;
         this.report = report;
