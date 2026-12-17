@@ -5,12 +5,18 @@ Open PowerShell and paste these three commands. The first line uses the project'
 ```powershell
 Set-Location -LiteralPath "$HOME\Downloads\school projects\questbookIRL"
 .\.venv\activate.ps1
-mvn javafx:run
+mvn -pl desktop -am -Prun-desktop -DskipTests package
 ```
 
 Maven compiles the project and opens the **IRL Quest Book** window. The first launch may need internet access to download the JavaFX plugin. Keep PowerShell open while using the app.
 
-Close the app window to return to the prompt. To launch again in the same session, run `mvn javafx:run`. When you're finished, run this command to restore your usual Java settings.
+Close the app window to return to the prompt. Run the last command again to relaunch. The command builds shared and desktop together and skips tests for startup. It does not start a server. Use `mvn clean verify` to run the full build and tests.
+
+When you're finished, restore your previous Java settings.
+
+```powershell
+.\.venv\deactivate.ps1
+```
 
 ## Offline guest mode
 
@@ -45,10 +51,6 @@ Copy-Item -LiteralPath $backup.FullName -Destination $save -ErrorAction Stop
 
 Launch the app again. The current build will create another backup and migrate the restored book. To use a previous build, open its matching backup with that build before launching the current version.
 
-```powershell
-.\.venv\deactivate.ps1
-```
-
 ## First run after cloning or deleting .venv
 
 Open PowerShell in the project root and run the following commands. Setup downloads JDK 21, Maven and the project dependencies, so it requires internet access. Skip setup on subsequent runs.
@@ -56,5 +58,5 @@ Open PowerShell in the project root and run the following commands. Setup downlo
 ```powershell
 .\scripts\setup-dev.ps1
 .\.venv\activate.ps1
-mvn javafx:run
+mvn -pl desktop -am -Prun-desktop -DskipTests package
 ```

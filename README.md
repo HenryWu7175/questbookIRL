@@ -14,10 +14,22 @@ In each new PowerShell session, run these commands from the project root.
 
 ```powershell
 .\.venv\activate.ps1
-mvn javafx:run
+mvn -pl desktop -am -Prun-desktop -DskipTests package
 ```
 
-Close the app and run `.\.venv\deactivate.ps1` to restore the previous session settings. With JDK 21 already configured, you can also use `.\mvnw.cmd javafx:run` on Windows or `sh ./mvnw javafx:run` on Linux and macOS. The Nix development shell provides the JDK and Maven.
+Close the app and run `.\.venv\deactivate.ps1` to restore the previous session settings. With JDK 21 already configured, replace `mvn` in the command above with `.\mvnw.cmd` on Windows or `sh ./mvnw` on Linux and macOS. The Nix development shell provides the JDK and Maven.
+
+## Maven modules
+
+Run commands from the repository root. The parent POM builds three Java 21 modules. The desktop and backend depend independently on the shared JAR.
+
+| Module | Contents |
+|---|---|
+| [shared](shared/src/main/java/irlquestbook/shared) | Plain Java profile and access records, permissions, cooperative rewards, validation limits and a versioned quest movement command |
+| [desktop](desktop/src/main/java/irlquestbook) | JavaFX application, local models, offline persistence, editor and account views |
+| [backend](backend/src/main/java/irlquestbook/backend) | Server-side movement policy and tests. The HTTP service and database are planned for Phase 3. |
+
+Use `mvn -pl backend -am verify` to check backend and shared without JavaFX. The desktop command above builds its dependencies and launches the application without a server or a separate Maven install step. The `run-desktop` and `link-desktop` profiles bind JavaFX goals only to the desktop module. Adding `clean` also cleans the parent project's `target/release` directory.
 
 ## Try the example questline
 
@@ -109,11 +121,11 @@ The app stores a single book per user at `~/.irlquestbook/questbook.json` (Windo
 
 If a save cannot be read, startup stops before autosave starts. Close the app, copy the file to a safe location and restore a known-good backup. To start over while keeping the damaged file, rename it to a unique backup name and reopen the app. If writing fails, check free space and folder permissions. Cancel closing to retry without discarding changes.
 
-For an isolated demonstration, run `mvn javafx:run "-Djavafx.args=--demo"`. Demo changes are discarded.
+For an isolated demonstration, run `mvn -pl desktop -am -Prun-desktop -DskipTests package "-Djavafx.args=--demo"`. Demo changes are discarded.
 
 ## Verify and package
 
-Run `mvn clean verify` in the activated environment. CI runs the Maven Wrapper with JDK 21 on Windows. JavaFX editor tests require a Windows desktop toolkit. Data tests use temporary directories.
+Run `mvn clean verify` in the activated environment. CI verifies the full build and desktop startup on Windows and checks backend and shared separately on Linux. JavaFX editor tests require a Windows desktop toolkit. Data tests use temporary directories.
 
 Build the Windows application image from an activated PowerShell session. The script cleans `target`, runs tests, links a runtime, builds the image and checks demo startup.
 
