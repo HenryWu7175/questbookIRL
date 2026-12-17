@@ -24,6 +24,56 @@ The packaged app runs without cloud services, passwords, or an internet connecti
 
 With the project environment active and dependencies already cached, use `mvn -o test` to run tests offline.
 
+## Start the local API
+
+This optional development service is independent of the desktop. Start Docker Desktop in Linux container mode with Compose v2. From the repository root, run these commands in PowerShell after the initial setup.
+
+```powershell
+.\.venv\activate.ps1
+.\scripts\start-backend.ps1
+```
+
+The script builds the executable JAR, starts PostgreSQL on loopback port 55432 and runs Spring Boot on loopback port 8080 with the `local` profile. Flyway initializes or upgrades the database. The first run downloads dependencies and a PostgreSQL image. No Google Cloud account is needed. This unauthenticated sandbox is for local development only.
+
+The script generates an ignored `.questbook-db-password` file unless you provide `QUESTBOOK_DB_PASSWORD`. Keep the password with the database volume. Changing it alone cannot reset an existing database password. To change ports before startup, set `$env:QUESTBOOK_DB_PORT` or `$env:QUESTBOOK_API_PORT` and adjust the example URL.
+
+In a second PowerShell window, try the following requests. These create an example page and quest in the development database.
+
+```powershell
+$api = 'http://127.0.0.1:8080/api/v1'
+Invoke-RestMethod "$api/health"
+$page = Invoke-RestMethod "$api/pages" -Method Post -ContentType application/json -Body '{"name":"Reading"}'
+$url = "$api/pages/$($page.id)"
+$body = @{ name='Chapter 1'; x=40; y=90; expectedVersion=$page.revision } | ConvertTo-Json
+$quest = Invoke-RestMethod "$url/quests" -Method Post -ContentType application/json -Body $body
+$move = @{
+    operationId = [guid]::NewGuid().ToString()
+    pageId = $page.id
+    questId = $quest.id
+    expectedVersion = $quest.revision
+    x = 100
+    y = 140
+} | ConvertTo-Json
+Invoke-RestMethod "$url/quests/$($quest.id)/moves" -Method Post -ContentType application/json -Body $move
+Invoke-RestMethod $url | ConvertTo-Json -Depth 5
+```
+
+Press Ctrl+C in the first window to stop the API. From the repository root, stop the database while retaining its volume with these commands.
+
+```powershell
+if (!$env:QUESTBOOK_DB_PASSWORD) {
+    $env:QUESTBOOK_DB_PASSWORD = (Get-Content -Raw .questbook-db-password).Trim()
+}
+docker compose down
+```
+
+Run the integration suite with Docker running. Testcontainers creates an isolated database without needing the local service or its password.
+
+```powershell
+.\.venv\activate.ps1
+.\mvnw.cmd -B -ntp -pl backend -am -Pintegration verify
+```
+
 ## Recover a guest book
 
 On first launch with an older valid save, the app backs up version 1 or 2 before replacing it with version 3. To see the backups, close the app and run these PowerShell commands.

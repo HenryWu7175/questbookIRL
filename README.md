@@ -27,9 +27,30 @@ Run commands from the repository root. The parent POM builds three Java 21 modul
 |---|---|
 | [shared](shared/src/main/java/irlquestbook/shared) | Plain Java profile and access records, permissions, cooperative rewards, validation limits and a versioned quest movement command |
 | [desktop](desktop/src/main/java/irlquestbook) | JavaFX application, local models, offline persistence, editor and account views |
-| [backend](backend/src/main/java/irlquestbook/backend) | Server-side movement policy and tests. The HTTP service and database are planned for Phase 3. |
+| [backend](backend/src/main/java/irlquestbook/backend) | Spring Boot REST API, PostgreSQL, Flyway migrations, revision checks and Testcontainers tests |
 
 Use `mvn -pl backend -am verify` to check backend and shared without JavaFX. The desktop command above builds its dependencies and launches the application without a server or a separate Maven install step. The `run-desktop` and `link-desktop` profiles bind JavaFX goals only to the desktop module. Adding `clean` also cleans the parent project's `target/release` directory.
+
+## Local development API
+
+The desktop still uses its local JSON save. The API has a separate PostgreSQL database and never imports that save on startup. See [run.md](run.md#start-the-local-api) for PowerShell commands and a request example.
+
+The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted development machine.** It treats callers as one sandbox owner and provides no account isolation. The default profile exposes only the health check. Authentication, membership checks and cloud synchronization are later milestones.
+
+| Method | Route | Result |
+|---|---|---|
+| GET | `/api/v1/health` | Database and schema availability |
+| POST | `/api/v1/pages` | Create a named page at revision zero |
+| GET | `/api/v1/pages` | Page summaries |
+| GET | `/api/v1/pages/{page}` | Consistent page and quest snapshot |
+| POST | `/api/v1/pages/{page}/quests` | Add a named quest at finite x and y coordinates, using the current page revision |
+| POST | `/api/v1/pages/{page}/quests/{quest}/moves` | Apply a [move command](shared/src/main/java/irlquestbook/shared/MoveQuestCommand.java) using the current quest revision |
+
+Set `expectedVersion` to the revision of the resource being changed. Adding a quest advances the page revision. Moving a quest advances both revisions. Retry an identical move with its original operation ID to receive the original receipt. A different move requires a fresh UUID. The server rejects stale writes with HTTP 409. Reload the page before deciding whether to retry. Error responses use `code` and `message`.
+
+PostgreSQL 16 runs under [Compose](compose.yaml). Flyway applies [versioned migrations](backend/src/main/resources/db/migration) on API startup. V1 creates pages and quests. V2 preserves their IDs and content, initializes revisions and adds move receipts. Add a new migration for future schema changes. Keep this migration history separate from the desktop JSON version.
+
+With Docker running, use `mvn -pl backend -am -Pintegration verify` for a disposable PostgreSQL integration suite, or `mvn -Pintegration verify` for the entire project. The normal desktop build and unit tests do not require Docker. Linux CI runs the integration profile.
 
 ## Try the example questline
 

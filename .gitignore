@@ -2,6 +2,8 @@ target/
 /codex/
 /bin/
 /.venv/
+/.questbook-db-password
+/.env
 
 *.class
 
