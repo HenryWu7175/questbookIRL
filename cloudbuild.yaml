@@ -3,6 +3,7 @@ options:
   logging: CLOUD_LOGGING_ONLY
 substitutions:
   _DEPLOY: 'false'
+  _AUTO_PROMOTE: 'false'
   _RUNTIME_VERSION: '1'
   _MIGRATION_VERSION: '1'
   _TOTP_VERSION: '2'
@@ -34,6 +35,9 @@ steps:
       - 'DEPLOY=${_DEPLOY}'
       - 'PROJECT=$PROJECT_ID'
       - 'RELEASE=$BUILD_ID'
+      - 'AUTO_PROMOTE=${_AUTO_PROMOTE}'
+      - 'SOURCE_BRANCH=$BRANCH_NAME'
+      - 'SOURCE_COMMIT=$COMMIT_SHA'
       - 'RUNTIME_VERSION=${_RUNTIME_VERSION}'
       - 'MIGRATION_VERSION=${_MIGRATION_VERSION}'
       - 'TOTP_VERSION=${_TOTP_VERSION}'
