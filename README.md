@@ -14,16 +14,68 @@ In each new PowerShell session, run these commands from the project root.
 
 ```powershell
 .\.venv\activate.ps1
-mvn javafx:run
+mvn -pl desktop -am -Prun-desktop -DskipTests package
 ```
 
-Close the app and run `.\.venv\deactivate.ps1` to restore the previous session settings. With JDK 21 already configured, you can also use `.\mvnw.cmd javafx:run` on Windows or `sh ./mvnw javafx:run` on Linux and macOS. The Nix development shell provides the JDK and Maven.
+Close the app and run `.\.venv\deactivate.ps1` to restore the previous session settings. With JDK 21 already configured, replace `mvn` in the command above with `.\mvnw.cmd` on Windows or `sh ./mvnw` on Linux and macOS. The Nix development shell provides the JDK and Maven.
+
+## Maven modules
+
+Run commands from the repository root. The parent POM builds three Java 21 modules. The desktop and backend depend independently on the shared JAR.
+
+| Module | Contents |
+|---|---|
+| [shared](shared/src/main/java/irlquestbook/shared) | Plain Java profile and access records, permissions, cooperative rewards, validation limits and a versioned quest movement command |
+| [desktop](desktop/src/main/java/irlquestbook) | JavaFX application, local models, offline persistence, editor and account views |
+| [backend](backend/src/main/java/irlquestbook/backend) | Spring Boot REST API, PostgreSQL, Flyway migrations, revision checks and Testcontainers tests |
+
+Use `mvn -pl backend -am verify` to check backend and shared without JavaFX. The desktop command above builds its dependencies and launches the application without a server or a separate Maven install step. The `run-desktop` and `link-desktop` profiles bind JavaFX goals only to the desktop module. Adding `clean` also cleans the parent project's `target/release` directory.
+
+## Local development API
+
+To test accounts and private pages, [connect the desktop to staging](run.md#connect-the-desktop-to-staging). The [Cloud Run operations guide](deploy/README.md) covers releases and recovery. The [local release checks](run.md#test-the-staging-image-locally) use disposable Docker resources and require no Google Cloud account.
+
+The desktop still uses its local JSON save. The API has a separate PostgreSQL database and never imports that save on startup. See [run.md](run.md#start-the-local-api) for PowerShell commands and a request example.
+
+The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted development machine.** Its `/api/v1/pages` endpoints treat callers as one sandbox owner and provide no account isolation. The default profile keeps those sandbox routes closed. The health check is public. The `/account/index.html` portal uses verified Identity Platform credentials for the first step. Account APIs, including `/api/v1/me/pages`, require a separate QuestBook session issued after TOTP confirmation.
+
+| Method | Route | Result |
+|---|---|---|
+| GET | `/api/v1/health` | Database and schema availability |
+| GET | `/api/v1/me` | Account UUID, verified email, profile and active devices for a valid QuestBook session. |
+| POST | `/api/v1/pages` | Create a named page at revision zero |
+| GET | `/api/v1/pages` | Page summaries |
+| GET | `/api/v1/pages/{page}` | Consistent page and quest snapshot |
+| POST | `/api/v1/pages/{page}/quests` | Add a named quest at finite x and y coordinates, using the current page revision |
+| POST | `/api/v1/pages/{page}/quests/{quest}/moves` | Apply a [move command](shared/src/main/java/irlquestbook/shared/MoveQuestCommand.java) using the current quest revision |
+
+Set `expectedVersion` to the revision of the resource being changed. Adding a quest advances the page revision. Moving a quest advances both revisions. Retry an identical move with its original operation ID to receive the original receipt. A different move requires a fresh UUID. The server rejects stale writes with HTTP 409. Reload the page before deciding whether to retry. Error responses use `code` and `message`.
+
+PostgreSQL 16 runs under [Compose](compose.yaml). Flyway applies [versioned migrations](backend/src/main/resources/db/migration) at local startup and through a dedicated job in staging. V1 creates pages and quests. V2 preserves their IDs and content, initializes revisions and adds move receipts. V3 maps issuer and subject to account IDs. V4 adds encrypted authenticator enrollment, profiles, one-time handoffs and revocable sessions. Add a new migration for future schema changes. Keep this migration history separate from the desktop JSON version.
+
+With Docker running, use `mvn -pl backend -am -Pintegration verify` for a disposable PostgreSQL integration suite, or `mvn -Pintegration verify` for the entire project. The normal desktop build and unit tests do not require Docker. Linux CI runs the integration profile.
 
 ## Try the example questline
 
 Open **myquests** and click the red square. Follow the four connected quests to practice completing tasks, claiming rewards and adding your own quest. Gray means locked, red means available, light blue means rewards are waiting and green means finished. Quests without rewards turn green as soon as you complete them.
 
-New books include the walkthrough. The first time you open a version 1 save, the app reuses an empty default page or adds one if missing. It leaves a populated default page alone. The next save uses version 2, so older builds cannot open it. You can delete the examples without them returning.
+New books include the walkthrough. When upgrading a version 1 save, the app reuses an empty default page or adds one if missing. It leaves a populated default page alone. Version 2 and 3 books keep their existing pages, even if you deleted the walkthrough.
+
+## Local profile and accounts
+
+The desktop app starts in guest mode. No sign-in, database, API key or network connection is required to use the packaged application. The circular icon below the XP bar opens a menu with separate **Account** and **Avatar** views. Choose **Avatar** to preview an icon and select **Save avatar**. Guests save their choice locally. The **×** at the top right of either view or **Escape** returns to the same map.
+
+With [optional account setup](run.md#optional-account-setup), open **Sign in** or **Create account**. The hosted QuestBook portal accepts a verified email address and password. Scan the QR code in Google Authenticator or enter the setup key manually, then confirm the six-digit code. A verified provider identity alone cannot open a QuestBook account.
+
+**Every sign-in requires a fresh authenticator code.** Use **Forgot password?** on the browser sign-in card to request an email reset link. Resetting the password keeps the authenticator requirement. Losing access to your authenticator can permanently lock you out.
+
+The account sidebar has five sections that require sign-in. **Profile** edits your cloud display name. **Cloud pages** lets you upload a private copy of a local page and reopen it on another device. **Security** explains mandatory TOTP and lets email users change their password. **Devices** lists active sessions and supports remote sign-out. **Privacy** exports profile and device information or starts permanent deletion of your account and cloud pages. Changing a password or deleting an account requires a signed-in session, fresh browser login and TOTP. The back arrow on **Sign in** and **Create account** returns to the section you opened them from.
+
+### Private cloud pages
+
+Choose **Account → Cloud pages**, select a local page and click **Upload page**. QuestBook first saves a one-page backup in `~/.irlquestbook/upload-backups/`. The copy includes quests, connections, tasks, rewards and their progress. Your guest profile, total XP and other pages stay on the device. The local and cloud copies are independent.
+
+Use **Open** to edit the cloud copy. You can assign a quest to yourself in its details. Click **Save changes** to publish your edits to your private library. Repeating the same upload keeps one cloud copy. If another device saved a newer version, keep a record of your pending edits before closing, then reopen the page and reapply them. There is no automatic merge. Member access, shared progress and XP attribution are planned for later phases.
 
 In the detail panel, **Previous quest** and **Next quest** appear when there is exactly one connection in that direction. You can preview locked quests without completing anything. Choose ambiguous paths on the map.
 
@@ -95,15 +147,19 @@ The editor enforces the per-page, per-quest, text and XP limits. Removing a subt
 
 ## Saves and recovery
 
+Version 3 keeps quest IDs and adds permanent IDs for pages, subtasks and rewards. Opening a valid version 1 or 2 book creates a byte-for-byte backup beside the save named `questbook.json.v1-<uuid>.bak` or `questbook.json.v2-<uuid>.bak`. The app writes the upgrade to a temporary file, reopens and validates it, then atomically replaces the original. Migration runs once. Importing a book as a template leaves its source file alone. Templates exclude the profile and give copied content fresh IDs and progress.
+
+Earlier builds cannot open version 3 saves. Keep the backup if you may need to return to an older build. With the app closed, preserve the current file separately and copy the desired backup to `questbook.json`. The current build will upgrade it again on launch. See [Windows recovery steps](run.md#recover-a-guest-book).
+
 The app stores a single book per user at `~/.irlquestbook/questbook.json` (Windows `$HOME\.irlquestbook\questbook.json`). Keep only one copy of the app open for that book. Changed data is saved about every two seconds and flushed on normal window close. Use the window close button before ending a terminal session.
 
 If a save cannot be read, startup stops before autosave starts. Close the app, copy the file to a safe location and restore a known-good backup. To start over while keeping the damaged file, rename it to a unique backup name and reopen the app. If writing fails, check free space and folder permissions. Cancel closing to retry without discarding changes.
 
-For an isolated demonstration, run `mvn javafx:run "-Djavafx.args=--demo"`. Demo changes are discarded.
+For an isolated demonstration, run `mvn -pl desktop -am -Prun-desktop -DskipTests package "-Djavafx.args=--demo"`. Demo changes are discarded.
 
 ## Verify and package
 
-Run `mvn clean verify` in the activated environment. CI runs the Maven Wrapper with JDK 21 on Windows. JavaFX editor tests require a Windows desktop toolkit. Data tests use temporary directories.
+Run `mvn clean verify` in the activated environment. CI verifies the full build and desktop startup on Windows and checks backend and shared separately on Linux. JavaFX editor tests require a Windows desktop toolkit. Data tests use temporary directories.
 
 Build the Windows application image from an activated PowerShell session. The script cleans `target`, runs tests, links a runtime, builds the image and checks demo startup.
 

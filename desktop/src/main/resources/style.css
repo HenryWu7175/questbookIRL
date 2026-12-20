@@ -1,0 +1,541 @@
+* {
+    -hex-bg-primary: #F5E6D3;
+    -hex-bg-secondary: #E8D5B7;
+    -hex-border: #544937;
+    -hex-button-hover: #D4BC98;
+    -hex-button-selected: #C9A57B;
+    -hex-button-selected-hover: #B89468;
+    -hex-accent-primary: #FFA32E;
+    -hex-accent-secondary: #BF7619;
+}
+
+.root {
+    -fx-font-family: "Avenir", "Arial", sans-serif;
+}
+
+.clickable {
+    -fx-cursor: hand;
+}
+
+.page {
+    -fx-background-color: -hex-bg-primary;
+}
+
+.page-btn {
+    -fx-background-color: -hex-bg-secondary;
+    -fx-border-color: -hex-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-pref-height: 40;
+    -fx-font-size: 16;
+}
+
+.page-btn:hover {
+    -fx-background-color: -hex-button-hover;
+}
+
+.page-btn.selected {
+    -fx-background-color: -hex-button-selected;
+}
+
+.page-btn.selected:hover {
+    -fx-background-color: -hex-button-selected-hover;
+}
+
+.drop-before .page-btn {
+    -fx-border-color: -hex-accent-secondary transparent -hex-border transparent;
+    -fx-border-width: 3 0 1 0;
+}
+
+.drop-after .page-btn {
+    -fx-border-color: transparent transparent -hex-accent-secondary transparent;
+    -fx-border-width: 0 0 3 0;
+}
+
+.share-page {
+    -fx-background-color: transparent;
+    -fx-background-radius: 16;
+    -fx-padding: 7;
+}
+
+.share-page:hover, .share-page:focused {
+    -fx-background-color: -hex-button-hover;
+}
+
+.share-page .ikonli-font-icon, .share-heading .ikonli-font-icon {
+    -fx-icon-color: -hex-border;
+    -fx-icon-size: 17px;
+}
+
+.share-dialog {
+    -fx-background-color: -hex-bg-primary;
+}
+
+.share-dialog .share-heading, .share-dialog .share-label {
+    -fx-font-weight: bold;
+    -fx-text-fill: -hex-border;
+}
+
+.share-dialog .share-heading {
+    -fx-font-size: 19px;
+    -fx-graphic-text-gap: 10;
+}
+
+.share-dialog .text-field {
+    -fx-padding: 6;
+    -fx-background-color: white;
+}
+
+.sidebar {
+    -fx-background-color: -hex-bg-secondary;
+    -fx-border-color: transparent -hex-border transparent transparent;
+    -fx-border-width: 0 2 0 0;
+}
+
+/* The experience panel stays pinned below the scrolling page list. */
+.xp-panel {
+    -fx-padding: 14 15 13 15;
+    -fx-background-color: #40352B;
+    -fx-border-color: -hex-button-selected transparent transparent transparent;
+    -fx-border-width: 2 0 0 0;
+}
+
+.xp-level {
+    -fx-text-fill: -hex-bg-primary;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-graphic-text-gap: 5;
+}
+
+.xp-level .ikonli-font-icon {
+    -fx-icon-color: #FFCA66;
+    -fx-icon-size: 19px;
+}
+
+.xp-amount {
+    -fx-text-fill: #FFCA66;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+.xp-remaining {
+    -fx-text-fill: -hex-bg-secondary;
+    -fx-font-size: 12px;
+}
+
+.scroll-pane.account-view, .scroll-pane.account-view > .viewport {
+    -fx-background-color: -hex-bg-primary;
+    -fx-padding: 0;
+}
+.avatar-view {
+    -fx-background-color: -hex-bg-primary;
+    -fx-padding: 0;
+}
+.account-view .label, .avatar-view .label {
+    -fx-text-fill: #443728;
+}
+.profile-title {
+    -fx-font-size: 26;
+    -fx-font-weight: bold;
+}
+.profile-card {
+    -fx-padding: 16;
+    -fx-background-color: #fff7eb;
+    -fx-border-color: #cfb796;
+    -fx-background-radius: 9;
+    -fx-border-radius: 9;
+}
+.profile-value {
+    -fx-font-size: 20;
+    -fx-font-weight: bold;
+}
+.profile-label {
+    -fx-font-size: 15;
+    -fx-font-weight: bold;
+}
+.profile-muted {
+    -fx-font-size: 13;
+}
+.account-notice {
+    -fx-background-color: #40352b;
+    -fx-background-radius: 12;
+    -fx-padding: 12 18;
+    -fx-text-fill: #fff7eb;
+    -fx-font-size: 14;
+    -fx-effect: dropshadow(gaussian, rgba(36,31,28,0.25), 14, 0, 0, 4);
+}
+.profile-avatar {
+    -fx-background-radius: 30;
+    -fx-background-color: #40352b;
+}
+.profile-avatar .ikonli-font-icon {
+    -fx-icon-size: 27px;
+    -fx-icon-color: #ffda90;
+}
+.profile-action, .avatar-choice {
+    -fx-background-color: -hex-bg-secondary;
+    -fx-text-fill: #40352b;
+    -fx-font-weight: bold;
+    -fx-padding: 9 13;
+    -fx-background-radius: 6;
+}
+.avatar-choice .ikonli-font-icon {
+    -fx-icon-size: 22px;
+}
+.account-navigation .profile-value {
+    -fx-padding: 0 0 10 10;
+    -fx-text-fill: #40352b;
+}
+.account-navigation .profile-action, .account-back {
+    -fx-graphic-text-gap: 10;
+}
+.account-navigation .ikonli-font-icon, .account-back .ikonli-font-icon {
+    -fx-icon-color: #40352b;
+    -fx-icon-size: 18px;
+}
+.account-exit, .account-back {
+    -fx-padding: 10;
+    -fx-background-radius: 20;
+}
+.account-exit .ikonli-font-icon {
+    -fx-icon-size: 21px;
+    -fx-icon-color: #40352b;
+}
+.avatar-preview {
+    -fx-background-radius: 44;
+}
+.avatar-preview .ikonli-font-icon {
+    -fx-icon-size: 42px;
+}
+.profile-action:hover, .avatar-choice:hover {
+    -fx-background-color: -hex-button-hover;
+}
+.profile-primary, .avatar-choice:selected {
+    -fx-background-color: -hex-accent-primary;
+}
+.profile-action:focused, .avatar-choice:focused {
+    -fx-effect: dropshadow(gaussian, #9e6e32, 4, 0.2, 0, 0);
+}
+.account-view .text-field {
+    -fx-background-color: #fff7eb;
+    -fx-padding: 9;
+    -fx-border-color: #ad906c;
+    -fx-font-size: 15;
+}
+
+.account-menu {
+    -fx-background-color: #FFCA66, #594636;
+    -fx-background-insets: 0, 1.5;
+    -fx-background-radius: 50%;
+    -fx-padding: 0;
+}
+
+.account-menu:hover,
+.account-menu:focused,
+.account-menu:showing {
+    -fx-background-color: #FFE4A1, #795432;
+}
+
+.account-menu > .label {
+    -fx-alignment: center;
+    -fx-content-display: graphic-only;
+    -fx-padding: 0;
+}
+
+.account-menu .ikonli-font-icon {
+    -fx-icon-color: #FFDA90;
+    -fx-icon-size: 19px;
+}
+
+.account-menu > .arrow-button,
+.account-menu > .arrow-button > .arrow {
+    -fx-padding: 0;
+    -fx-shape: null;
+    -fx-background-color: transparent;
+}
+
+.xp-panel .progress-bar {
+    -fx-pref-height: 10;
+    -fx-min-width: 0;
+    -fx-padding: 0;
+}
+
+.xp-panel .progress-bar .track {
+    -fx-background-color: #75624E, #281F18;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 6;
+}
+
+.xp-panel .progress-bar .bar {
+    -fx-background-color: linear-gradient(to right, -hex-accent-primary, #FFCE6B);
+    -fx-background-insets: 1;
+    -fx-background-radius: 6;
+    -fx-padding: 0;
+}
+
+.quest-tooltip {
+    -fx-background-color: -hex-bg-primary;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-text-fill: #333333;
+    -fx-effect: null;
+    -fx-border-color: -hex-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
+    -fx-padding: 2 6;
+    -fx-font-size: 13;
+}
+
+.quest-detail {
+    -fx-background-color: -hex-bg-secondary;
+    -fx-border-color: -hex-border;
+    -fx-border-width: 2;
+    -fx-padding: 20;
+}
+
+.close-btn {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-font-size: 18;
+}
+
+.detail {
+    -fx-border-color: transparent;
+    -fx-border-width: 1px;
+}
+
+.detail-name {
+    -fx-font-size: 24;
+    -fx-font-weight: bold;
+}
+
+.section-header {
+    -fx-font-size: 18;
+    -fx-font-weight: bold;
+}
+
+.l-panel {
+    -fx-border-color: transparent -hex-border transparent transparent;
+    -fx-border-width: 0 1 0 0;
+}
+
+.panel {
+    -fx-padding: 10;
+}
+
+.reward-box {
+    -fx-border-color: -hex-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+.generic-btn {
+    -fx-background-color: -hex-bg-primary;
+    -fx-border-color: -hex-border;
+    -fx-border-width: 1;
+}
+
+
+.checkbox .box {
+    -fx-background-color: transparent;
+    -fx-border-color: -hex-border;
+    -fx-border-width: 1;
+}
+
+.checkbox:selected .mark {
+    -fx-background-color: -hex-border;
+}
+
+.checkbox-list {
+    -fx-padding: 0 0 0 15;
+}
+
+.quest {
+    -fx-background-color: white;
+    -fx-border-color: black;
+    -fx-border-width: 2;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+}
+
+.quest-legend {
+    -fx-background-color: -hex-bg-secondary;
+    -fx-background-radius: 6;
+    -fx-border-color: -hex-border;
+    -fx-border-radius: 6;
+    -fx-padding: 7 12 11 12;
+}
+
+.quest-legend .label {
+    -fx-text-fill: #40352B;
+    -fx-font-size: 13px;
+}
+
+.quest-legend .legend-title {
+    -fx-font-weight: bold;
+}
+
+.legend-info {
+    -fx-background-color: transparent;
+    -fx-background-radius: 12;
+    -fx-padding: 3;
+}
+
+.legend-info:hover, .legend-info:focused {
+    -fx-background-color: -hex-button-hover;
+}
+
+.legend-info .ikonli-font-icon {
+    -fx-icon-color: -hex-border;
+    -fx-icon-size: 17px;
+}
+
+.legend-swatch {
+    -fx-border-color: -hex-border;
+}
+
+.quest:locked, .legend-swatch.locked {
+    -fx-background-color: gray;
+}
+
+.quest:available, .legend-swatch.available {
+    -fx-background-color: red;
+}
+
+.quest:completed, .legend-swatch.completed {
+    -fx-background-color: cyan;
+}
+
+.quest:claimed, .legend-swatch.claimed {
+    -fx-background-color: green;
+}
+
+/* Keep the fill visible so the highlight never hides quest progress. */
+.quest:highlighted {
+    -fx-border-color: -hex-border, -hex-accent-primary;
+    -fx-border-insets: -3, -2;
+    -fx-border-width: 1, 3;
+    -fx-effect: dropshadow(gaussian, rgba(255, 163, 46, 0.65), 12, 0.25, 0, 0);
+}
+
+.selection-box {
+    -fx-fill: rgba(48, 116, 173, 0.16);
+    -fx-stroke: #23639B;
+    -fx-stroke-dash-array: 5 3;
+}
+
+.quest:selected {
+    -fx-border-color: #23639B, white;
+    -fx-border-insets: -5, -2;
+    -fx-border-width: 3, 2;
+}
+
+.zoom-menu > .arrow-button > .arrow {
+    -fx-rotate: 180;
+}
+
+.zoom-menu > .label {
+    -fx-padding: 0 0 0 7;
+    -fx-text-fill: -hex-border;
+    -fx-font-weight: bold;
+}
+
+.quest-connector:highlighted {
+    -fx-stroke: -hex-accent-secondary;
+    -fx-effect: dropshadow(gaussian, rgba(255, 163, 46, 0.85), 8, 0.4, 0, 0);
+}
+
+.edit-toggle {
+    -fx-background-color: -hex-bg-secondary;
+    -fx-border-color: -hex-border;
+    -fx-padding: 0;
+    -fx-border-width: 2;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+}
+
+.edit-toggle:hover {
+    -fx-background-color: -hex-button-hover;
+}
+
+.edit-toggle:selected {
+    -fx-background-color: -hex-accent-primary;
+}
+
+.edit-toggle:selected:hover {
+    -fx-background-color: -hex-accent-secondary;
+}
+
+.edit-toggle .ikonli-font-icon {
+    -fx-icon-color: -hex-border;
+}
+
+.text-field {
+    -fx-background-color: -hex-bg-primary;
+    -fx-border-color: transparent;
+    -fx-border-width: 1px;
+    -fx-text-fill: -hex-border;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 0;
+}
+
+.text-field:focused {
+    -fx-border-color: -hex-accent-primary;
+}
+
+.text-area {
+    -fx-background-color: -hex-bg-primary;
+    -fx-border-color: transparent;
+    -fx-border-width: 1px;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 0 0 12 0;
+}
+
+.text-area .content {
+    -fx-background-color: -hex-bg-primary;
+}
+
+.text-area:focused {
+    -fx-border-color: -hex-accent-primary;
+}
+
+.checkbox-row {
+    -fx-font-size: 16;
+}
+
+.scroll-pane,
+.scroll-pane .viewport {
+    -fx-background-color: transparent;
+}
+
+.scroll-bar:vertical,
+.scroll-bar:horizontal {
+    -fx-background-color: transparent;
+}
+
+.scroll-bar .track {
+    -fx-background-color: transparent;
+}
+
+.scroll-bar .thumb {
+    -fx-background-color: -hex-button-selected;
+    -fx-background-radius: 4;
+}
+
+.scroll-bar .thumb:hover {
+    -fx-background-color: -hex-button-selected-hover;
+}
+
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button,
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+    -fx-shape: null;
+}
+
+.connect-pending {
+    -fx-border-color: -hex-accent-primary;
+    -fx-border-width: 3;
+}

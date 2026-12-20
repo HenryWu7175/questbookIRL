@@ -13,9 +13,9 @@ try {
         }
         jpackage --type msi --name $name --app-version $version --app-image $image --dest target\release --win-per-user-install --win-menu --win-shortcut
     } else {
-        .\mvnw.cmd -B -ntp clean verify javafx:jlink
+        .\mvnw.cmd -B -ntp clean verify -Plink-desktop
         if ($LASTEXITCODE) { throw 'Build or verification failed.' }
-        jpackage --type app-image --name $name --app-version $version --runtime-image target\runtime --module irlquestbook/irlquestbook.App --dest target\release
+        jpackage --type app-image --name $name --app-version $version --runtime-image desktop\target\runtime --module irlquestbook/irlquestbook.App --dest target\release
         if ($LASTEXITCODE) { throw 'Packaging failed.' }
         $check = Start-Process -FilePath "$image\$name.exe" -ArgumentList '--check-startup' -WindowStyle Hidden -PassThru -Wait
         if ($check.ExitCode) { throw 'Packaged startup check failed.' }
