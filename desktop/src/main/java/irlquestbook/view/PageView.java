@@ -1,6 +1,8 @@
 package irlquestbook.view;
 
 import irlquestbook.model.*;
+import irlquestbook.service.DesktopSettings;
+import irlquestbook.service.DesktopSettings.Option;
 import irlquestbook.service.PageTemplate;
 import irlquestbook.shared.Limits;
 
@@ -36,6 +38,28 @@ import java.util.function.Consumer;
 /** Projects a page onto a canvas. The model owns edges and the view owns selection highlights. */
 final class PageView extends Pane {
     private final boolean structureOnly;
+    private Set<Option> preferences = DesktopSettings.defaults();
+    private final Tooltip zoomHint =
+            new Tooltip("Page zoom\nChoose a percentage or scroll over the map.");
+
+    /** Update existing canvases without replacing their camera, selection or history. */
+    void applySettings(Set<Option> settings) {
+        preferences = settings;
+        legend.setVisible(settings.contains(Option.LEGEND));
+        zoomHint.setText(
+                settings.contains(Option.WHEEL_ZOOM)
+                        ? "Page zoom\nChoose a percentage or scroll over the map."
+                        : "Page zoom\nChoose a percentage. Scroll zoom is off in Settings.");
+        if (!showNames()) tooltip.setVisible(false);
+    }
+
+    boolean showNames() {
+        return preferences.contains(Option.QUEST_NAMES);
+    }
+
+    private boolean canMove() {
+        return book.getEditMode() || !preferences.contains(Option.EDIT_ONLY_DRAG);
+    }
 
     private record Edge(Quest source, Quest dest) {}
 
@@ -327,10 +351,9 @@ final class PageView extends Pane {
                 .bind(
                         Bindings.createStringBinding(
                                 () -> Math.round(zoom.getX() * 100) + "%", zoom.xProperty()));
-        Tooltip hint = new Tooltip("Page zoom\nChoose a percentage or scroll over the map.");
-        hint.getStyleClass().add("quest-tooltip");
-        hint.setShowDelay(Duration.millis(250));
-        menu.setTooltip(hint);
+        zoomHint.getStyleClass().add("quest-tooltip");
+        zoomHint.setShowDelay(Duration.millis(250));
+        menu.setTooltip(zoomHint);
         for (int percent = 50; percent <= 200; percent += 25) {
             double scale = percent / 100.0;
             MenuItem item = new MenuItem(percent + "%");
@@ -357,6 +380,17 @@ final class PageView extends Pane {
 
     /** Rearrange the quests without changing the user's current pan or zoom. */
     private void formatPage() {
+        if (preferences.contains(Option.CONFIRM_FORMAT)) {
+            Alert confirm =
+                    new Alert(
+                            Alert.AlertType.CONFIRMATION,
+                            "This will reposition the quests on this page.",
+                            ButtonType.CANCEL,
+                            ButtonType.OK);
+            confirm.initOwner(getScene().getWindow());
+            confirm.setHeaderText("Auto-format this page?");
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        }
         cancelConnection();
         book.history().editMap(page, () -> new QuestlineLayout(page).format());
     }
@@ -393,11 +427,15 @@ final class PageView extends Pane {
         addEventFilter(
                 ScrollEvent.SCROLL,
                 e -> {
-                    if (!onMap(e.getTarget()) || e.getDeltaY() == 0 || e.isInertia()) return;
+                    if (!preferences.contains(Option.WHEEL_ZOOM)
+                            || !onMap(e.getTarget())
+                            || e.getDeltaY() == 0
+                            || e.isInertia()) return;
                     if (press == null && panStart == null && linePress == null) {
                         double step = zoom.getX() * 4;
-                        double next =
-                                e.getDeltaY() > 0 ? Math.floor(step) + 1 : Math.ceil(step) - 1;
+                        boolean zoomIn =
+                                (e.getDeltaY() > 0) != preferences.contains(Option.REVERSE_ZOOM);
+                        double next = zoomIn ? Math.floor(step) + 1 : Math.ceil(step) - 1;
                         zoomAt(Math.clamp(next / 4, .5, 2), e.getX(), e.getY());
                     }
                     e.consume();
@@ -519,6 +557,7 @@ final class PageView extends Pane {
 
     /** Move the selection rigidly in map coordinates, even at fractional zoom. */
     void moveMarker(Quest q, Point2D position) {
+        if (!canMove()) return;
         if (finishMove == null) finishMove = book.history().beginMap(page);
         double dx = position.getX() - q.getX(), dy = position.getY() - q.getY();
         if (selection.contains(q))
@@ -629,6 +668,7 @@ final class PageView extends Pane {
         line.setCursor(Cursor.OPEN_HAND);
         line.setOnMouseEntered(
                 e -> {
+                    line.setCursor(canMove() ? Cursor.OPEN_HAND : Cursor.DEFAULT);
                     if (linePress == null) highlightLine(source);
                 });
         line.setOnMouseExited(
@@ -639,6 +679,7 @@ final class PageView extends Pane {
                 e -> {
                     if (e.getButton() != MouseButton.PRIMARY) return;
                     if (highlighted.isEmpty()) highlightLine(source);
+                    if (!canMove()) return;
                     requestFocus();
                     linePress = new Point2D(e.getSceneX(), e.getSceneY());
                     for (Quest q : highlighted) dragOrigins.put(q, new Point2D(q.getX(), q.getY()));

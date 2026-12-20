@@ -30,6 +30,74 @@ import java.util.concurrent.*;
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
     @Test
+    void deviceSettingsSaveAcrossSectionsWithoutChangingTheMap(@TempDir Path dir) throws Exception {
+        onFx(
+                () -> {
+                    var path = dir.resolve("settings.properties");
+                    var settings = new DesktopSettings(path);
+                    var book = QuestBook.starterBook();
+                    var before = BookData.capture(book);
+                    var view =
+                            new QuestBookView(
+                                    book,
+                                    url -> fail(),
+                                    (p, q) -> fail(),
+                                    AuthService.OFFLINE,
+                                    AccountService.local(book),
+                                    SharingService.LOCAL,
+                                    settings);
+                    new Scene(view, 800, 550);
+                    view.applyCss();
+                    view.layout();
+                    PageView map = (PageView) view.lookup(".page");
+                    MenuButton zoom = (MenuButton) map.lookup(".zoom-menu");
+                    zoom.getItems().getLast().fire();
+                    var menu = ((MenuButton) view.lookup(".account-menu")).getItems().get(2);
+                    assertFalse(menu.isDisable());
+                    menu.fire();
+                    view.applyCss();
+                    view.layout();
+                    assertSame(view.getLeft(), view.lookup(".settings-navigation"));
+                    assertTrue(button(view, "Save settings").isDisabled());
+                    setting(view, DesktopSettings.Option.LEGEND).fire();
+                    button(view, "Controls").fire();
+                    setting(view, DesktopSettings.Option.WHEEL_ZOOM).fire();
+                    assertTrue(setting(view, DesktopSettings.Option.REVERSE_ZOOM).isDisabled());
+                    button(view, "Editing").fire();
+                    setting(view, DesktopSettings.Option.EDIT_ONLY_DRAG).fire();
+                    button(view, "Shortcuts").fire();
+                    assertTrue(map.lookup(".quest-legend").isVisible());
+                    button(view, "Save settings").fire();
+                    assertFalse(map.lookup(".quest-legend").isVisible());
+                    assertEquals(settings.enabled(), new DesktopSettings(path).enabled());
+                    button(view, "Restore defaults").fire();
+                    topRightExit(view).fire();
+                    assertSame(map, view.lookup(".page"));
+                    assertEquals("200%", zoom.getText());
+                    assertFalse(map.lookup(".quest-legend").isVisible());
+                    var quest = book.getPages().getFirst().getQuests().getFirst();
+                    map.moveMarker(quest, new javafx.geometry.Point2D(123, 456));
+                    assertEquals(before, BookData.capture(book));
+                    menu.fire();
+                    view.applyCss();
+                    view.layout();
+                    button(view, "Restore defaults").fire();
+                    button(view, "Save settings").fire();
+                    assertEquals(DesktopSettings.defaults(), new DesktopSettings(path).enabled());
+                    assertTrue(map.lookup(".quest-legend").isVisible());
+                    return null;
+                });
+    }
+
+    private static CheckBox setting(Parent root, DesktopSettings.Option option) {
+        return (CheckBox)
+                root.lookupAll(".settings-switch").stream()
+                        .filter(node -> node.getUserData() == option)
+                        .findFirst()
+                        .orElseThrow();
+    }
+
+    @Test
     void accountNoticeExpiresAndNavigationDoesNotReplayIt() throws Exception {
         class Session implements AuthService {
             Runnable listener;
@@ -60,7 +128,13 @@ class EditorTest {
         onFx(
                 () -> {
                     var book = QuestBook.starterBook();
-                    var view = new AccountView(book, auth, AccountService.local(book), () -> {});
+                    var view =
+                            new AccountView(
+                                    book,
+                                    auth,
+                                    AccountService.local(book),
+                                    () -> {},
+                                    new DesktopSettings());
                     var scene =
                             new Scene(
                                     new BorderPane(view, null, null, null, view.navigation()),
@@ -152,7 +226,7 @@ class EditorTest {
                     view.applyCss();
                     view.layout();
                     assertInstanceOf(AvatarView.class, view.getCenter());
-                    assertInstanceOf(SidebarView.class, view.getLeft());
+                    assertSame(view.getLeft(), view.lookup(".avatar-navigation"));
                     assertNull(view.lookup(".account-navigation"));
                     exit = topRightExit(view);
                     assertNull(view.lookup(".account-back"));
@@ -166,8 +240,35 @@ class EditorTest {
                                             .orElseThrow();
                     star.fire();
                     assertNotEquals(Avatar.STAR, book.getProfile().avatarProperty().get());
+                    Button save = button(view, "Save avatar");
+                    for (String category :
+                            java.util.List.of(
+                                    "Hats",
+                                    "Profile icon rings",
+                                    "Quest completion effects",
+                                    "App color themes")) {
+                        button(view, category).fire();
+                        view.applyCss();
+                        view.layout();
+                        assertEquals(
+                                category,
+                                ((Label) view.getCenter().lookup(".profile-title")).getText());
+                        assertNotNull(view.lookup(".avatar-empty"));
+                        assertNull(view.lookup(".avatar-choice"));
+                        assertFalse(save.isDisabled());
+                        assertTrue(
+                                save.localToScene(save.getBoundsInLocal()).getMaxX()
+                                        > view.getWidth() - 40);
+                        assertTrue(
+                                save.localToScene(save.getBoundsInLocal()).getMaxY()
+                                        > view.getHeight() - 40);
+                    }
+                    button(view, "Profile icons").fire();
+                    assertTrue(star.isSelected());
                     button(view, "Save avatar").fire();
+                    assertTrue(save.isDisabled());
                     exit.fire();
+                    assertInstanceOf(SidebarView.class, view.getLeft());
                     assertSame(map, view.lookup(".page"));
                     assertFalse(view.getLeft().isDisabled());
                     PageRepository store = new JsonPersistence(dir.resolve("guest.json"));
@@ -441,7 +542,7 @@ class EditorTest {
                     assertTrue(map.copySelection().isEmpty());
                     map.resetPan();
                     assertEquals("100%", zoom.getText());
-                    map.fireEvent(
+                    ScrollEvent wheelUp =
                             new ScrollEvent(
                                     ScrollEvent.SCROLL,
                                     220,
@@ -463,9 +564,20 @@ class EditorTest {
                                     ScrollEvent.VerticalTextScrollUnits.NONE,
                                     0,
                                     0,
-                                    null));
+                                    null);
+                    map.fireEvent(wheelUp);
                     assertEquals("125%", zoom.getText());
                     assertEquals(220, first.localToScene(0, 0).getX(), .01);
+                    map.applySettings(java.util.Set.of());
+                    map.fireEvent(wheelUp);
+                    assertEquals("125%", zoom.getText());
+                    assertFalse(map.showNames());
+                    map.applySettings(
+                            java.util.Set.of(
+                                    DesktopSettings.Option.WHEEL_ZOOM,
+                                    DesktopSettings.Option.REVERSE_ZOOM));
+                    map.fireEvent(wheelUp);
+                    assertEquals("100%", zoom.getText());
                     map.dispose();
                     return null;
                 });

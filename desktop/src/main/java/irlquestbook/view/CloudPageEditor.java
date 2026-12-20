@@ -2,6 +2,7 @@ package irlquestbook.view;
 
 import irlquestbook.model.*;
 import irlquestbook.service.CloudPages;
+import irlquestbook.service.DesktopSettings;
 import irlquestbook.shared.CloudPage;
 
 import javafx.geometry.*;
@@ -25,7 +26,12 @@ final class CloudPageEditor extends Stage {
     private final Map<UUID, UUID> assignments = new HashMap<>();
     private final Label status = new Label();
 
-    CloudPageEditor(Window parent, UUID owner, CloudPages pages, CloudPage.Snapshot snapshot) {
+    CloudPageEditor(
+            Window parent,
+            UUID owner,
+            CloudPages pages,
+            CloudPage.Snapshot snapshot,
+            DesktopSettings settings) {
         this.owner = owner;
         this.pages = pages;
         saved = snapshot;
@@ -35,6 +41,7 @@ final class CloudPageEditor extends Stage {
             if (quest.assignedTo() != null) assignments.put(quest.id(), quest.assignedTo());
         book.setEditMode(true);
         canvas = new PageView(page, book, this::details, true);
+        canvas.applySettings(settings.enabled());
         initOwner(parent);
         initModality(Modality.WINDOW_MODAL);
         setTitle("QuestBook · Private cloud page");

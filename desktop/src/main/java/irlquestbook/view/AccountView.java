@@ -17,6 +17,7 @@ import java.util.EnumMap;
 /** Private account sections and the browser sign-in entry points. */
 final class AccountView extends StackPane {
     private final AuthService auth;
+    private final DesktopSettings settings;
     private final QuestBook local;
     private final AccountService accounts;
     private final ScrollPane scroll = new ScrollPane();
@@ -43,7 +44,13 @@ final class AccountView extends StackPane {
     private final EnumMap<Section, Button> tabs = new EnumMap<>(Section.class);
     private Section selected = Section.PROFILE;
 
-    AccountView(QuestBook local, AuthService auth, AccountService accounts, Runnable close) {
+    AccountView(
+            QuestBook local,
+            AuthService auth,
+            AccountService accounts,
+            Runnable close,
+            DesktopSettings settings) {
+        this.settings = settings;
         this.local = local;
         this.auth = auth;
         this.accounts = accounts;
@@ -160,15 +167,15 @@ final class AccountView extends StackPane {
                             label("Google Authenticator", "profile-value"),
                             label(
                                     "Required for account setup and every sign-in."
-                                        + " Keep your authenticator available. Losing it"
-                                        + " can permanently lock you out.",
+                                            + " Keep your authenticator available. Losing it"
+                                            + " can permanently lock you out.",
                                     "profile-muted"),
                             providerAction("Change password", Action.PASSWORD));
             return;
         }
         if (!(auth instanceof CloudAccount cloud)) return;
         if (selected == Section.CLOUD_PAGES) {
-            body.getChildren().add(new CloudPagesView(local, cloud));
+            body.getChildren().add(new CloudPagesView(local, cloud, settings));
             return;
         }
         if (selected == Section.DEVICES) {
@@ -217,9 +224,10 @@ final class AccountView extends StackPane {
                             new Separator(),
                             label("Delete account", "profile-value"),
                             label(
-                                    "Deletion permanently removes your account and cloud pages and ends all"
-                                        + " sessions. Your local book stays on this device. Confirm"
-                                        + " in your browser with a new authenticator code.",
+                                    "Deletion permanently removes your account and cloud pages and"
+                                            + " ends all sessions. Your local book stays on this"
+                                            + " device. Confirm in your browser with a new"
+                                            + " authenticator code.",
                                     "profile-muted"),
                             providerAction("Review account deletion", Action.DELETE));
         }

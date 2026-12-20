@@ -15,13 +15,15 @@ import java.util.*;
 final class CloudPagesView extends VBox {
     private final UUID owner;
     private final CloudPages pages;
+    private final DesktopSettings settings;
     private final Label status = new Label();
     private final VBox results = new VBox(10);
     private final ComboBox<Page> selection = new ComboBox<>();
     private CloudPageEditor editor;
 
-    CloudPagesView(QuestBook local, CloudAccount account) {
+    CloudPagesView(QuestBook local, CloudAccount account, DesktopSettings settings) {
         super(14);
+        this.settings = settings;
         owner = account.currentUser().orElseThrow();
         pages = account.pages();
         selection.getItems().setAll(local.getPages());
@@ -43,7 +45,7 @@ final class CloudPagesView extends VBox {
         Label explanation =
                 new Label(
                         "Upload a private copy with its quests, tasks and progress. A backup is"
-                            + " saved on this device first. Local changes stay separate.");
+                                + " saved on this device first. Local changes stay separate.");
         explanation.setWrapText(true);
         Label heading = new Label("My cloud pages");
         heading.getStyleClass().add("profile-value");
@@ -134,7 +136,9 @@ final class CloudPagesView extends VBox {
                 snapshot -> {
                     if (getScene() == null) return;
                     report("");
-                    editor = new CloudPageEditor(getScene().getWindow(), owner, pages, snapshot);
+                    editor =
+                            new CloudPageEditor(
+                                    getScene().getWindow(), owner, pages, snapshot, settings);
                     editor.setOnHidden(
                             e -> {
                                 editor.dispose();

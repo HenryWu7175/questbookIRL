@@ -65,6 +65,8 @@ New books include the walkthrough. When upgrading a version 1 save, the app reus
 
 The desktop app starts in guest mode. No sign-in, database, API key or network connection is required to use the packaged application. The circular icon below the XP bar opens a menu with separate **Account** and **Avatar** views. Choose **Avatar** to preview an icon and select **Save avatar**. Guests save their choice locally. The **×** at the top right of either view or **Escape** returns to the same map.
 
+Open **Settings** from the same menu to toggle the map legend and hover names, adjust scroll zoom, restrict dragging to edit mode or ask for confirmation before auto-formatting. **Shortcuts** lists keyboard and mouse controls. **Save settings** applies your choices to local maps and the cloud editor on this device. **Restore defaults** also requires saving. Closing the view discards pending changes. Preferences live in `~/.irlquestbook/settings.properties` and stay separate from your pages and account. Demo mode keeps them in memory.
+
 With [optional account setup](run.md#optional-account-setup), open **Sign in** or **Create account**. The hosted QuestBook portal accepts a verified email address and password. Scan the QR code in Google Authenticator or enter the setup key manually, then confirm the six-digit code. A verified provider identity alone cannot open a QuestBook account.
 
 **Every sign-in requires a fresh authenticator code.** Use **Forgot password?** on the browser sign-in card to request an email reset link. Resetting the password keeps the authenticator requirement. Losing access to your authenticator can permanently lock you out.

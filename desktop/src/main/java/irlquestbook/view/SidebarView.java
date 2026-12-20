@@ -25,7 +25,8 @@ final class SidebarView extends VBox {
 
     enum Destination {
         ACCOUNT,
-        AVATAR
+        AVATAR,
+        SETTINGS
     }
 
     private final Consumer<Destination> openView;
@@ -174,7 +175,7 @@ final class SidebarView extends VBox {
         MenuItem avatar = new MenuItem("Avatar");
         avatar.setOnAction(e -> openView.accept(Destination.AVATAR));
         MenuItem settings = new MenuItem("Settings");
-        settings.setDisable(true);
+        settings.setOnAction(e -> openView.accept(Destination.SETTINGS));
         MenuButton account = new MenuButton("", null, profile, avatar, settings, creators);
         var choice = book.getProfile().avatarProperty();
         account.graphicProperty()
