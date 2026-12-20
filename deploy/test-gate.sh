@@ -15,3 +15,12 @@ status=0
 bash deploy/stage.sh || status=$?
 [[ $status == 42 ]]
 echo 'Migration failure stopped deployment.'
+
+# Reject incomplete trigger metadata before resolving the image or touching the job.
+export AUTO_PROMOTE=true SOURCE_COMMIT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+for branch in feature/main main-backup ''; do
+  status=0
+  SOURCE_BRANCH="$branch" bash deploy/stage.sh || status=$?
+  [[ $status == 1 ]]
+done
+echo 'Only main can request automatic promotion.'

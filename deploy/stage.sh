@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
-# Stage one immutable image. Promotion requires a separate verified test login.
+# Manual releases stop at a tagged revision. Only main can enable automatic promotion.
 set -euo pipefail
 [[ ${DEPLOY:-false} == true ]] || exit 0
 [[ $PROJECT == questbookirl && $RELEASE =~ ^[a-f0-9-]{36}$ ]]
 [[ $MIGRATION_VERSION =~ ^[1-9][0-9]*$ && $RUNTIME_VERSION =~ ^[1-9][0-9]*$ ]]
 region=us-central1
+action=check
+if [[ ${AUTO_PROMOTE:-false} == true ]]; then
+  [[ ${SOURCE_BRANCH:-} == main && ${SOURCE_COMMIT:-} =~ ^[0-9a-f]{40}$ ]] || {
+    echo 'Automatic promotion requires a main commit.' >&2
+    exit 1
+  }
+  action=auto
+  # Use the SDK's bundled interpreter to wait before modifying the shared migration job.
+  python_bin=$(gcloud info --format='value(basic.python_location)')
+  "$python_bin" deploy/traffic.py wait "$RELEASE"
+fi
 [[ ${TOTP_VERSION:=1} =~ ^[1-9][0-9]*$ ]]
 repo="$region-docker.pkg.dev/$PROJECT/questbook/api"
 digest=$(gcloud artifacts docker images describe "$repo:$RELEASE" --project="$PROJECT" --format='value(image_summary.digest)')
@@ -31,5 +42,5 @@ gcloud run deploy "$service" "${common[@]}" "${traffic[@]}" \
   --min-instances=0 --max-instances=2 --concurrency=8 --timeout=30s --port=8080 \
   --startup-probe="httpGet.path=/api/v1/health,httpGet.port=8080,periodSeconds=5,timeoutSeconds=4,failureThreshold=24"
 # The slim Cloud SDK image bundles Python outside PATH.
-python_bin=$(gcloud info --format='value(basic.python_location)')
-"$python_bin" deploy/traffic.py check "$service-$suffix"
+python_bin=${python_bin:-$(gcloud info --format='value(basic.python_location)')}
+"$python_bin" deploy/traffic.py "$action" "$service-$suffix"

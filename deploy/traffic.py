@@ -1,6 +1,7 @@
 """Check a tagged staging revision before changing traffic. Never transmit tokens to arbitrary URLs."""
 import argparse
 import base64
+from datetime import datetime
 import hashlib
 import http.server
 import secrets
@@ -17,6 +18,30 @@ import uuid
 
 SERVICE = "questbook-staging"
 GCLOUD = "gcloud.cmd" if sys.platform == "win32" else "gcloud"
+
+
+def wait_for_turn(build_id):
+    """Order releases by creation time, even when a later build finishes its tests first."""
+    deadline = time.monotonic() + 600
+    while True:
+        builds = json.loads(subprocess.check_output([
+            GCLOUD, "builds", "list", "--project=questbookirl", "--region=us-central1",
+            "--limit=100", "--format=json(id,createTime,status,substitutions._DEPLOY)",
+        ], text=True))
+        def order(build):
+            return (datetime.fromisoformat(build["createTime"].replace("Z", "+00:00")), build["id"])
+        current = next((build for build in builds if build["id"] == build_id), None)
+        if not current:
+            raise RuntimeError("Cannot establish the release order")
+        if not any(order(build) < order(current)
+                   and build.get("substitutions", {}).get("_DEPLOY") == "true"
+                   and build["status"] in ("QUEUED", "WORKING", "PENDING")
+                   for build in builds):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError("A previous release is still running")
+        print("Waiting for earlier staging builds", flush=True)
+        time.sleep(15)
 
 
 def run(*args):
@@ -99,10 +124,25 @@ def check(url, token=None):
     probe(url, "me", 401)
     probe(url, "me", 401, "invalid")
     probe(url, "pages", 401)
+    probe(url, "me/pages", 401)
     if token is not None:
         if not token:
             raise ValueError("Complete portal sign-in")
         uuid.UUID(probe(url, "me", 200, token)["id"])
+
+
+def check_portal(url):
+    """Check public browser configuration and assets without a CI account or TOTP seed."""
+    config = probe(url, "portal", 200)
+    if config.get("projectId") != "questbookirl" or not config.get("apiKey"):
+        raise RuntimeError("Missing staging portal configuration")
+    for asset, content_type in (("index.html", "text/html"), ("portal.js", "javascript"),
+                                ("portal.css", "text/css")):
+        with urllib.request.build_opener(NoRedirect).open(
+                url + "/account/" + asset, timeout=35) as response:
+            if (response.status != 200 or content_type not in response.headers.get_content_type()
+                    or not response.read(1)):
+                raise RuntimeError(f"Invalid portal asset: {asset}")
 
 
 def switch(revision):
@@ -125,26 +165,39 @@ def release(action, revision):
 
 def rollout(state, targets, action, revision, tagged, token):
     check(tagged, token)
+    if action == "auto":
+        if state.get("latestReadyRevisionName") != revision:
+            raise RuntimeError("A different revision is ready, refusing stale promotion")
+        check_portal(tagged)
     print(f"Checked {revision} at {tagged}")
     if action == "check":
         return
     # Refuse to replace an existing traffic split. Operators serialize releases.
-    previous = next(t["revisionName"] for t in targets if t.get("percent") == 100)
+    previous = next((t["revisionName"] for t in targets if t.get("percent") == 100), None)
+    if not previous:
+        raise RuntimeError("Expected one serving revision, refusing to overwrite a traffic split")
     if previous != revision:
         print("Previous revision:", previous)
         switch(revision)
     try:
         check(state["url"], token)
+        if action == "auto":
+            check_portal(state["url"])
     except Exception:
         if previous != revision:
             switch(previous)
+            check(state["url"])
+            print("Restored", previous)
         raise
     print("Serving", revision)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check", "promote", "rollback"])
+    parser.add_argument("action", choices=["check", "promote", "rollback", "auto", "wait"])
     parser.add_argument("revision")
     args = parser.parse_args()
-    release(args.action, args.revision)
+    if args.action == "wait":
+        wait_for_turn(args.revision)
+    else:
+        release(args.action, args.revision)
