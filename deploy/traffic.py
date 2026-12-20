@@ -1,6 +1,7 @@
 """Check a tagged staging revision before changing traffic. Never transmit tokens to arbitrary URLs."""
 import argparse
 import base64
+from datetime import datetime
 import hashlib
 import http.server
 import secrets
@@ -17,6 +18,30 @@ import uuid
 
 SERVICE = "questbook-staging"
 GCLOUD = "gcloud.cmd" if sys.platform == "win32" else "gcloud"
+
+
+def wait_for_turn(build_id):
+    """Order releases by creation time, even when a later build finishes its tests first."""
+    deadline = time.monotonic() + 600
+    while True:
+        builds = json.loads(subprocess.check_output([
+            GCLOUD, "builds", "list", "--project=questbookirl", "--region=us-central1",
+            "--limit=100", "--format=json(id,createTime,status,substitutions._DEPLOY)",
+        ], text=True))
+        def order(build):
+            return (datetime.fromisoformat(build["createTime"].replace("Z", "+00:00")), build["id"])
+        current = next((build for build in builds if build["id"] == build_id), None)
+        if not current:
+            raise RuntimeError("Cannot establish the release order")
+        if not any(order(build) < order(current)
+                   and build.get("substitutions", {}).get("_DEPLOY") == "true"
+                   and build["status"] in ("QUEUED", "WORKING", "PENDING")
+                   for build in builds):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError("A previous release is still running")
+        print("Waiting for earlier staging builds", flush=True)
+        time.sleep(15)
 
 
 def run(*args):
@@ -169,7 +194,10 @@ def rollout(state, targets, action, revision, tagged, token):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check", "promote", "rollback", "auto"])
+    parser.add_argument("action", choices=["check", "promote", "rollback", "auto", "wait"])
     parser.add_argument("revision")
     args = parser.parse_args()
-    release(args.action, args.revision)
+    if args.action == "wait":
+        wait_for_turn(args.revision)
+    else:
+        release(args.action, args.revision)

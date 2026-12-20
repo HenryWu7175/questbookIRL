@@ -2,6 +2,16 @@
 
 The deployment target is `questbookirl` in `us-central1`. These instructions create billable resources. Use [the offline checks](../run.md#test-the-staging-image-locally) to test changes first. The deployment covers the Spring API only. Desktop packaging, guest books and the local page sandbox stay separate.
 
+## Automatic releases from main
+
+The [questbook-deploy-main trigger](https://console.cloud.google.com/cloud-build/triggers;region=us-central1?project=questbookirl) watches pushes to `^main$` in `HenryWu7175/questbookIRL`. Merge a pull request after its GitHub Verify checks pass. A matching push starts Cloud Build independently of the GitHub Actions run on the merge commit.
+
+Changes under `backend/` or `shared/`, the root or desktop POM, `Dockerfile`, `.dockerignore`, `cloudbuild.yaml`, `deploy/check-image.sh`, `deploy/stage.sh` or `deploy/traffic.py` qualify. Markdown is ignored. Desktop source and documentation changes alone skip the cloud release. The desktop POM is a build input for the Maven reactor.
+
+The trigger uses `cloudbuild.yaml` with `_DEPLOY=true`, `_AUTO_PROMOTE=true` and the existing `qb-builder` identity. It waits up to ten minutes for earlier staging builds before changing the migration job. Compilation, container checks and migration must succeed before Cloud Run stages the candidate. The candidate must be the latest ready revision, and the service must have a single traffic target. The release checks database health, rejection of unauthorized requests, portal configuration and static assets before and after switching traffic. A failed post-switch check routes traffic back and rechecks the previous service. This does not reverse database changes.
+
+Check the [regional build history](https://console.cloud.google.com/cloud-build/builds;region=us-central1?project=questbookirl) for the merge commit and the serving revision. The automated checks never sign in as a user. For a browser sign-in check, use the manual promotion procedure below. Avoid concurrent manual deployments. Disable this trigger before emergency fixes that must stay off staging.
+
 ## Staging verification on December 18, 2026
 
 The [desktop launch instructions](../run.md#connect-the-desktop-to-staging) connect to the [live staging API](https://questbook-staging-492848782511.us-central1.run.app/api/v1/health). Use the release commands below for updates. Skip one-time provisioning for this project.

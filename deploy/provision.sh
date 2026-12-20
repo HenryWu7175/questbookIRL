@@ -26,6 +26,9 @@ grant() {
   gc projects add-iam-policy-binding "$project" --member="serviceAccount:$1" --role="roles/$2" --condition=None --quiet >/dev/null
 }
 grant "$builder" logging.logWriter
+gc iam roles create qbReleaseQueue --title="QuestBook release queue" --permissions=cloudbuild.builds.list --stage=GA
+gc projects add-iam-policy-binding "$project" --member="serviceAccount:$builder" \
+  --role="projects/$project/roles/qbReleaseQueue" --condition=None --quiet >/dev/null
 for secret in qb-totp-key qb-web-key; do
   gc secrets add-iam-policy-binding "$secret" --member="serviceAccount:qb-runtime@$project.iam.gserviceaccount.com" --role=roles/secretmanager.secretAccessor
 done

@@ -12,6 +12,19 @@ class TrafficTest(unittest.TestCase):
     url = "https://staging.run.app"
     candidate = "https://candidate.run.app"
 
+    @patch("traffic.time.sleep")
+    @patch("traffic.subprocess.check_output")
+    def test_automatic_release_waits_for_older_build_only(self, listing, sleep):
+        builds = [{"id": str(i), "createTime": f"2026-12-18T07:00:0{i}Z",
+                   "substitutions": {"_DEPLOY": "true"}, "status": "WORKING"} for i in range(3)]
+        first = json.dumps(builds)
+        builds[0]["status"] = "SUCCESS"
+        listing.side_effect = [first, json.dumps(builds), "[]"]
+        traffic.wait_for_turn("1")
+        sleep.assert_called_once_with(15)
+        with self.assertRaisesRegex(RuntimeError, "release order"):
+            traffic.wait_for_turn("missing")
+
     def state(self, current):
         return json.dumps({"status": {"url": self.url, "latestReadyRevisionName": self.new, "traffic": [
             {"revisionName": current, "percent": 100},

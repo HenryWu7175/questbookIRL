@@ -12,6 +12,9 @@ if [[ ${AUTO_PROMOTE:-false} == true ]]; then
     exit 1
   }
   action=auto
+  # Use the SDK's bundled interpreter to wait before modifying the shared migration job.
+  python_bin=$(gcloud info --format='value(basic.python_location)')
+  "$python_bin" deploy/traffic.py wait "$RELEASE"
 fi
 [[ ${TOTP_VERSION:=1} =~ ^[1-9][0-9]*$ ]]
 repo="$region-docker.pkg.dev/$PROJECT/questbook/api"
@@ -39,5 +42,5 @@ gcloud run deploy "$service" "${common[@]}" "${traffic[@]}" \
   --min-instances=0 --max-instances=2 --concurrency=8 --timeout=30s --port=8080 \
   --startup-probe="httpGet.path=/api/v1/health,httpGet.port=8080,periodSeconds=5,timeoutSeconds=4,failureThreshold=24"
 # The slim Cloud SDK image bundles Python outside PATH.
-python_bin=$(gcloud info --format='value(basic.python_location)')
+python_bin=${python_bin:-$(gcloud info --format='value(basic.python_location)')}
 "$python_bin" deploy/traffic.py "$action" "$service-$suffix"

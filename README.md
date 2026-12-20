@@ -33,7 +33,7 @@ Use `mvn -pl backend -am verify` to check backend and shared without JavaFX. The
 
 ## Local development API
 
-To test accounts and private pages, [connect the desktop to staging](run.md#connect-the-desktop-to-staging). The [Cloud Run operations guide](deploy/README.md) covers releases and recovery. The [local release checks](run.md#test-the-staging-image-locally) use disposable Docker resources and require no Google Cloud account.
+To test accounts and private pages, [connect the desktop to staging](run.md#connect-the-desktop-to-staging). Backend, shared library and deployment changes merged into `main` [deploy automatically to staging](deploy/README.md#automatic-releases-from-main). Desktop source and documentation changes alone skip deployment. The [local release checks](run.md#test-the-staging-image-locally) use disposable Docker resources and require no Google Cloud account.
 
 The desktop still uses its local JSON save. The API has a separate PostgreSQL database and never imports that save on startup. See [run.md](run.md#start-the-local-api) for PowerShell commands and a request example.
 
