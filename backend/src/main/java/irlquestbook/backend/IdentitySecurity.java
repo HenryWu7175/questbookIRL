@@ -3,10 +3,14 @@ package irlquestbook.backend;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 import org.springframework.core.env.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.server.resource.authentication.*;
+import org.springframework.security.oauth2.server.resource.introspection.BadOpaqueTokenException;
 import org.springframework.security.web.SecurityFilterChain;
 
 import java.time.Instant;
@@ -30,7 +34,8 @@ class IdentitySecurity {
     }
 
     @Bean
-    SecurityFilterChain api(HttpSecurity http, Environment environment, JwtDecoder decoder)
+    SecurityFilterChain api(
+            HttpSecurity http, Environment environment, JwtDecoder decoder, JdbcTemplate db)
             throws Exception {
         boolean local = environment.acceptsProfiles(Profiles.of("local"));
         // No cookies or ambient credentials. Authenticated clients supply an Authorization header.
@@ -44,7 +49,11 @@ class IdentitySecurity {
                             if (local)
                                 routes.requestMatchers("/api/v1/pages", "/api/v1/pages/**")
                                         .permitAll();
-                            routes.requestMatchers("/api/v1/me").authenticated();
+                            routes.requestMatchers(
+                                            "/account/**", "/api/v1/portal", "/api/v1/exchange")
+                                    .permitAll();
+                            routes.requestMatchers("/api/v1/auth/**", "/api/v1/me", "/api/v1/me/**")
+                                    .authenticated();
                             routes.anyRequest().denyAll();
                         });
         org.springframework.security.web.AuthenticationEntryPoint unauthorized =
@@ -54,13 +63,40 @@ class IdentitySecurity {
                     response.getWriter()
                             .write(
                                     "{\"code\":\"UNAUTHORIZED\",\"message\":\"Sign in with a"
-                                        + " verified account.\"}");
+                                            + " verified account.\"}");
                 };
         http.exceptionHandling(errors -> errors.authenticationEntryPoint(unauthorized));
+        var provider = new ProviderManager(new JwtAuthenticationProvider(decoder));
+        var sessions =
+                new ProviderManager(
+                        new OpaqueTokenAuthenticationProvider(
+                                token -> {
+                                    var matches =
+                                            db.query(
+                                                    """
+SELECT account_id,id FROM account_sessions WHERE digest=? AND expires_at>now()
+""",
+                                                    (r, i) ->
+                                                            new DefaultOAuth2AuthenticatedPrincipal(
+                                                                    Map.of(
+                                                                            "sub",
+                                                                            r.getString(1),
+                                                                            "session",
+                                                                            r.getString(2)),
+                                                                    List.of()),
+                                                    Authenticator.digest(token));
+                                    if (matches.isEmpty())
+                                        throw new BadOpaqueTokenException("Sign in again");
+                                    return matches.getFirst();
+                                }));
         http.oauth2ResourceServer(
                 resource ->
                         resource.authenticationEntryPoint(unauthorized)
-                                .jwt(jwt -> jwt.decoder(decoder)));
+                                .authenticationManagerResolver(
+                                        request ->
+                                                request.getServletPath().startsWith("/api/v1/auth/")
+                                                        ? provider
+                                                        : sessions));
         return http.build();
     }
 
@@ -88,8 +124,7 @@ class IdentitySecurity {
                     && !email.isBlank()
                     && jwt.getClaim("firebase") instanceof Map<?, ?> firebase
                     && !firebase.containsKey("tenant")
-                    && ("password".equals(firebase.get("sign_in_provider"))
-                            || "google.com".equals(firebase.get("sign_in_provider"))))
+                    && "password".equals(firebase.get("sign_in_provider")))
                 return OAuth2TokenValidatorResult.success();
             return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
         };

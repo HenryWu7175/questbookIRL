@@ -35,6 +35,8 @@ import java.util.function.Consumer;
 
 /** Projects a page onto a canvas. The model owns edges and the view owns selection highlights. */
 final class PageView extends Pane {
+    private final boolean structureOnly;
+
     private record Edge(Quest source, Quest dest) {}
 
     /** Share endpoints so the wider pointer target follows the visible stroke at every zoom. */
@@ -112,6 +114,12 @@ final class PageView extends Pane {
             };
 
     PageView(Page page, QuestBook book, Consumer<Quest> open) {
+        this(page, book, open, false);
+    }
+
+    /** Owner drafts edit structure without recording local reward or progress actions. */
+    PageView(Page page, QuestBook book, Consumer<Quest> open, boolean structureOnly) {
+        this.structureOnly = structureOnly;
         this.page = page;
         this.book = book;
         this.open = open;
@@ -279,7 +287,7 @@ final class PageView extends Pane {
         toggle.setOnAction(event -> book.setEditMode(!editing));
         MenuItem export = new MenuItem("Save page template...");
         export.setOnAction(event -> PageFiles.exportPage(getScene().getWindow(), page));
-        return new ContextMenu(toggle, export);
+        return structureOnly ? new ContextMenu(export) : new ContextMenu(toggle, export);
     }
 
     /** Keep the controls and tooltip readable at every map scale. */
@@ -574,6 +582,11 @@ final class PageView extends Pane {
                 });
         node.setOnContextMenuRequested(
                 event -> {
+                    if (structureOnly) {
+                        event.consume();
+                        open.accept(q);
+                        return;
+                    }
                     QuestMenu menu = new QuestMenu(q, book.getProfile(), () -> open.accept(q));
                     showMenu(menu, event.getScreenX(), event.getScreenY());
                     event.consume();

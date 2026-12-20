@@ -78,7 +78,7 @@ class PageApiIT {
                         .schemas("legacy")
                         .defaultSchema("legacy")
                         .load();
-        assertEquals(2, upgrade.migrate().migrationsExecuted);
+        assertEquals(4, upgrade.migrate().migrationsExecuted);
         assertEquals(0, upgrade.migrate().migrationsExecuted);
         assertEquals(
                 "Old quest",
@@ -98,7 +98,7 @@ class PageApiIT {
         UUID page = page().id();
         db.update(
                 "INSERT INTO quests(id,page_id,name,x,y) SELECT gen_random_uuid(),?,'Task',n,0 FROM"
-                    + " generate_series(1,?) n",
+                        + " generate_series(1,?) n",
                 page,
                 Limits.MAX_QUESTS - 1);
         quest(page);

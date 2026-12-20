@@ -118,8 +118,14 @@ public final class App extends Application {
             account.getItems().getFirst().fire();
             root.applyCss();
             root.layout();
-            if (root.lookup(".account-view") == null || root.lookup(".profile-avatar") == null)
+            if (root.lookup(".account-view") == null || root.lookup(".account-exit") == null)
                 throw new IllegalStateException("Guest account did not render");
+            ((Button) root.lookup(".account-exit")).fire();
+            account.getItems().get(1).fire();
+            root.applyCss();
+            root.layout();
+            if (root.lookup(".avatar-preview") == null || root.lookup(".account-view") != null)
+                throw new IllegalStateException("Guest avatar editor did not render separately");
             System.out.println("IRLQuestBook startup OK");
             stage.close();
         }

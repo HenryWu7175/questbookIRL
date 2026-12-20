@@ -22,7 +22,13 @@ import java.util.function.Consumer;
 /** Keeps page rows in model order, separate from the add button and profile summary. */
 final class SidebarView extends VBox {
     private final QuestBook book;
-    private final Consumer<Boolean> openAccount;
+
+    enum Destination {
+        ACCOUNT,
+        AVATAR
+    }
+
+    private final Consumer<Destination> openView;
     private final SharingService sharing;
     private final Consumer<Page> show;
     private final VBox rows = new VBox();
@@ -40,9 +46,9 @@ final class SidebarView extends VBox {
             QuestBook book,
             Consumer<Page> show,
             Consumer<String> openLink,
-            Consumer<Boolean> openAccount,
+            Consumer<Destination> openView,
             SharingService sharing) {
-        this.openAccount = openAccount;
+        this.openView = openView;
         this.sharing = sharing;
         this.book = book;
         this.show = show;
@@ -164,15 +170,15 @@ final class SidebarView extends VBox {
         MenuItem creators = new MenuItem("About the creators");
         creators.setOnAction(event -> openLink.accept("https://henrywu.carrd.co/"));
         MenuItem profile = new MenuItem("Account");
-        profile.setOnAction(e -> openAccount.accept(false));
+        profile.setOnAction(e -> openView.accept(Destination.ACCOUNT));
         MenuItem avatar = new MenuItem("Avatar");
-        avatar.setOnAction(e -> openAccount.accept(true));
+        avatar.setOnAction(e -> openView.accept(Destination.AVATAR));
         MenuItem settings = new MenuItem("Settings");
         settings.setDisable(true);
         MenuButton account = new MenuButton("", null, profile, avatar, settings, creators);
         var choice = book.getProfile().avatarProperty();
         account.graphicProperty()
-                .bind(Bindings.createObjectBinding(() -> AccountView.icon(choice.get()), choice));
+                .bind(Bindings.createObjectBinding(() -> AvatarView.icon(choice.get()), choice));
         account.setAccessibleText("Account");
         account.setTooltip(new Tooltip("Account"));
         account.setPopupSide(Side.TOP);

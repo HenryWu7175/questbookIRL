@@ -5,57 +5,62 @@ import static irlquestbook.service.AuthService.Action.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import irlquestbook.model.QuestBook;
+import irlquestbook.shared.CloudPage;
+import irlquestbook.shared.Profile;
 
 import org.junit.jupiter.api.*;
 
 import java.net.*;
 import java.net.http.*;
-import java.nio.file.*;
-import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Exercise actual loopback callbacks with simulated Identity Platform responses. */
+/** Real loopback handoff with an in-memory API double. No credential can be restored at startup. */
 class CloudAccountTest {
     final HttpClient http = HttpClient.newHttpClient();
     final BlockingQueue<Runnable> ui = new LinkedBlockingQueue<>();
     final BlockingQueue<String> browser = new LinkedBlockingQueue<>();
     final QuestBook guest = QuestBook.starterBook();
     final UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+    String expected;
+    boolean revoked;
+    final List<CloudPage.Write> writes = new ArrayList<>();
     final IdentityClient client =
-            new IdentityClient("test-project", "apiKey", "", "", "http://127.0.0.1:8080") {
-                Session refresh(String token) {
-                    if (token.equals("expired")) throw new IllegalArgumentException();
-                    if (token.equals("short"))
-                        return new Session(
-                                first,
-                                "first@example.org",
-                                "expired",
-                                Instant.now().plusSeconds(30));
-                    return new Session(
-                            token.equals("first") ? first : second,
-                            token + "@example.org",
-                            token,
-                            Instant.now().plusSeconds(3600));
-                }
-            };
-    String saved;
-    final SessionVault vault =
-            new SessionVault() {
-                public String read() {
-                    return saved;
+            new IdentityClient("http://127.0.0.1:8080") {
+                UUID id;
+
+                CloudPage.Snapshot write(CloudPage.Write request) {
+                    writes.add(request);
+                    return new CloudPage.Snapshot(1L, Map.of(), request.page());
                 }
 
-                public void save(String token) {
-                    saved = token;
+                void exchange(String code, String verifier) throws Exception {
+                    String challenge =
+                            Base64.getUrlEncoder()
+                                    .withoutPadding()
+                                    .encodeToString(
+                                            java.security.MessageDigest.getInstance("SHA-256")
+                                                    .digest(
+                                                            verifier.getBytes(
+                                                                    java.nio.charset
+                                                                            .StandardCharsets
+                                                                            .UTF_8)));
+                    assertEquals(expected, challenge);
+                    id = code.equals("first") ? first : second;
                 }
 
-                public void clear() {
-                    saved = null;
+                Account account() throws Exception {
+                    if (revoked) throw new Expired();
+                    return new Account(
+                            id, "test@example.org", "Reader", Profile.Avatar.STAR, List.of());
+                }
+
+                void logout() {
+                    id = null;
                 }
             };
     final CloudAccount account =
-            new CloudAccount(client, vault, AccountService.local(guest), browser::add, ui::add);
+            new CloudAccount(client, AccountService.local(guest), browser::add, ui::add);
 
     @AfterEach
     void close() {
@@ -72,54 +77,90 @@ class CloudAccountTest {
         while (account.busy()) tick();
     }
 
-    int post(URI page, String token, String origin) throws Exception {
-        return http.send(
-                        HttpRequest.newBuilder(page.resolve("/finish"))
-                                .header("Origin", origin)
-                                .header("X-QuestBook", page.getPath().substring(1))
-                                .POST(HttpRequest.BodyPublishers.ofString(token))
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString())
-                .statusCode();
-    }
-
     void submit(String result) throws Exception {
         tick();
         URI page = URI.create(browser.remove());
-        var doc =
+        assertEquals("/account/index.html", page.getPath());
+        Map<String, String> args = new HashMap<>();
+        for (String field : page.getFragment().split("&")) {
+            String[] pair = field.split("=", 2);
+            args.put(pair[0], pair[1]);
+        }
+        expected = args.get("challenge");
+        assertFalse(args.containsKey("verifier"));
+        String callback = "http://127.0.0.1:" + args.get("port") + "/?code=" + result + "&state=";
+        assertEquals(
+                403,
                 http.send(
-                        HttpRequest.newBuilder(page).build(), HttpResponse.BodyHandlers.ofString());
-        assertEquals(200, doc.statusCode());
-        assertFalse(doc.body().contains("__NONCE__"));
-        assertEquals(403, post(page, result, "https://invalid.example"));
-        assertEquals(200, post(page, result, "http://" + page.getAuthority()));
+                                HttpRequest.newBuilder(URI.create(callback + "wrong")).build(),
+                                HttpResponse.BodyHandlers.ofString())
+                        .statusCode());
+        assertEquals(
+                200,
+                http.send(
+                                HttpRequest.newBuilder(URI.create(callback + args.get("state")))
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString())
+                        .statusCode());
         finish();
     }
 
     @Test
-    void switchAccountsWithoutExposingGuestOrPreviousProfile() throws Exception {
+    void uploadBacksUpOnlyTheSelectedPageAndKeepsItsIdentity(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {
+        account.start(SIGN_IN);
+        submit("first");
+        var page = guest.getPages().getFirst();
+        guest.addPage().setName("Private");
+        var before = BookData.capture(guest);
+        var pages = new CloudPages(account, client, Runnable::run, Runnable::run, folder);
+        var results = new ArrayList<CloudPage.Snapshot>();
+        pages.upload(page, results::add, Assertions::fail);
+        pages.upload(page, results::add, Assertions::fail);
+        assertEquals(2, writes.size());
+        assertEquals(writes.getFirst(), writes.getLast());
+        assertEquals(0L, writes.getFirst().expectedRevision());
+        var document = results.getFirst().page();
+        assertEquals(page.getId(), document.id());
+        java.nio.file.Path file;
+        try (var backups = java.nio.file.Files.list(folder)) {
+            file = backups.findFirst().orElseThrow();
+        }
+        var backup = new JsonPersistence(file).load().orElseThrow();
+        assertEquals(1, backup.getPages().size());
+        assertEquals(document, CloudPages.capture(backup.getPages().getFirst(), Map.of()));
+        var draft = CloudPages.draft(document).getPages().getFirst();
+        draft.setName("Cloud only");
+        var assignments = Map.of(draft.getQuests().getFirst().getId(), first);
+        pages.save(CloudPages.capture(draft, assignments), 1L, results::add, Assertions::fail);
+        assertEquals(1L, writes.getLast().expectedRevision());
+        assertEquals(first, writes.getLast().page().quests().getFirst().assignedTo());
+        assertEquals(before, BookData.capture(guest));
+        var blocked = new CloudPages(account, client, Runnable::run, Runnable::run, file);
+        var errors = new ArrayList<String>();
+        blocked.upload(page, results::add, errors::add);
+        assertTrue(errors.getFirst().contains("Backup failed"));
+        assertEquals(3, writes.size());
+    }
+
+    @Test
+    void switchingRequiresAnotherBrowserFlowAndKeepsGuestSeparate() throws Exception {
         var before = account.profile(Optional.empty());
-        account.start(SIGN_IN, true);
+        account.start(SIGN_IN);
         submit("first");
         assertEquals(first, account.currentUser().orElseThrow());
-        assertEquals("first", saved);
         account.start(SIGN_OUT);
         finish();
-        assertNull(saved);
         assertEquals(before, account.profile(account.currentUser()));
         account.start(SIGN_IN);
         submit("second");
         assertEquals(second, account.currentUser().orElseThrow());
         assertThrows(IllegalStateException.class, () -> account.profile(Optional.of(first)));
-        assertNull(saved);
         assertEquals(before, AccountService.local(guest).profile(Optional.empty()));
     }
 
     @Test
-    void recoveryVerificationAndCancellationDoNotCreateSessions() throws Exception {
-        account.start(RECOVER);
-        submit("RESET");
-        assertTrue(account.message().contains("inbox"));
+    void verificationAndCancellationNeverSignIn() throws Exception {
         account.start(REGISTER);
         submit("VERIFY");
         assertTrue(account.message().contains("Verify"));
@@ -128,79 +169,21 @@ class CloudAccountTest {
         account.cancel();
         finish();
         assertTrue(account.currentUser().isEmpty());
-        assertNull(saved);
     }
 
     @Test
-    void failedRenewalDropsTheSignedInProfile() throws Exception {
+    void remoteRevocationDropsProfile() throws Exception {
         account.start(SIGN_IN);
-        submit("short");
-        assertEquals(first, account.currentUser().orElseThrow());
+        submit("first");
+        revoked = true;
+        account.refresh(true);
         tick();
-        finish();
         assertTrue(account.currentUser().isEmpty());
-        assertTrue(account.message().contains("expired"));
-        assertNull(saved);
-    }
-
-    @Test
-    void resumeOnlyAfterRevalidation() throws Exception {
-        saved = "expired";
-        account.start(RESTORE);
-        finish();
-        assertTrue(account.currentUser().isEmpty());
-        saved = "first";
-        account.start(RESTORE);
-        finish();
-        assertEquals(first, account.currentUser().orElseThrow());
-    }
-
-    @Test
-    void googleUsesStateAndPkceOnAnEphemeralLoopbackPort() throws Exception {
-        try (var login = new BrowserLogin(GOOGLE, "key")) {
-            String url = login.googleUrl("desktop");
-            assertFalse(url.contains(login.verifier));
-            assertTrue(url.contains("code_challenge_method=S256"));
-            assertEquals(
-                    403,
-                    http.send(
-                                    HttpRequest.newBuilder(
-                                                    URI.create(
-                                                            login.origin
-                                                                    + "/?code=test&state=wrong"))
-                                            .build(),
-                                    HttpResponse.BodyHandlers.ofString())
-                            .statusCode());
-            http.send(
-                    HttpRequest.newBuilder(
-                                    URI.create(login.origin + "/?code=test&state=" + login.state))
-                            .build(),
-                    HttpResponse.BodyHandlers.ofString());
-            assertEquals("test", login.await());
-        }
     }
 
     @Test
     void refusesInsecureRemoteBackend() {
         assertThrows(
-                IllegalArgumentException.class,
-                () -> new IdentityClient("test-project", "key", "", "", "http://example.org"));
-    }
-
-    @Test
-    @org.junit.jupiter.api.condition.EnabledOnOs({
-        org.junit.jupiter.api.condition.OS.WINDOWS,
-        org.junit.jupiter.api.condition.OS.MAC
-    })
-    void nativeStoreRoundTrip() throws Exception {
-        var store = SessionVault.open("test-" + UUID.randomUUID());
-        try {
-            store.save("fixture-token");
-            assertEquals("fixture-token", store.read());
-            if (store instanceof SessionVault.Windows windows)
-                assertFalse(Files.readString(windows.path).contains("fixture-token"));
-        } finally {
-            store.clear();
-        }
+                IllegalArgumentException.class, () -> new IdentityClient("http://example.org"));
     }
 }

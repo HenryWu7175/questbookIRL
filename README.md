@@ -33,14 +33,16 @@ Use `mvn -pl backend -am verify` to check backend and shared without JavaFX. The
 
 ## Local development API
 
+To test accounts and private pages, [connect the desktop to staging](run.md#connect-the-desktop-to-staging). The [Cloud Run operations guide](deploy/README.md) covers releases and recovery. The [local release checks](run.md#test-the-staging-image-locally) use disposable Docker resources and require no Google Cloud account.
+
 The desktop still uses its local JSON save. The API has a separate PostgreSQL database and never imports that save on startup. See [run.md](run.md#start-the-local-api) for PowerShell commands and a request example.
 
-The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted development machine.** Its page endpoints treat callers as one sandbox owner and provide no account isolation. The default profile keeps page routes closed. The health check is public. Both profiles require a verified Identity Platform bearer token for the account endpoint.
+The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted development machine.** Its `/api/v1/pages` endpoints treat callers as one sandbox owner and provide no account isolation. The default profile keeps those sandbox routes closed. The health check is public. The `/account/index.html` portal uses verified Identity Platform credentials for the first step. Account APIs, including `/api/v1/me/pages`, require a separate QuestBook session issued after TOTP confirmation.
 
 | Method | Route | Result |
 |---|---|---|
 | GET | `/api/v1/health` | Database and schema availability |
-| GET | `/api/v1/me` | Caller’s application UUID and verified email. Returns 401 when authentication is disabled or invalid. |
+| GET | `/api/v1/me` | Account UUID, verified email, profile and active devices for a valid QuestBook session. |
 | POST | `/api/v1/pages` | Create a named page at revision zero |
 | GET | `/api/v1/pages` | Page summaries |
 | GET | `/api/v1/pages/{page}` | Consistent page and quest snapshot |
@@ -49,7 +51,7 @@ The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted dev
 
 Set `expectedVersion` to the revision of the resource being changed. Adding a quest advances the page revision. Moving a quest advances both revisions. Retry an identical move with its original operation ID to receive the original receipt. A different move requires a fresh UUID. The server rejects stale writes with HTTP 409. Reload the page before deciding whether to retry. Error responses use `code` and `message`.
 
-PostgreSQL 16 runs under [Compose](compose.yaml). Flyway applies [versioned migrations](backend/src/main/resources/db/migration) on API startup. V1 creates pages and quests. V2 preserves their IDs and content, initializes revisions and adds move receipts. Add a new migration for future schema changes. Keep this migration history separate from the desktop JSON version.
+PostgreSQL 16 runs under [Compose](compose.yaml). Flyway applies [versioned migrations](backend/src/main/resources/db/migration) at local startup and through a dedicated job in staging. V1 creates pages and quests. V2 preserves their IDs and content, initializes revisions and adds move receipts. V3 maps issuer and subject to account IDs. V4 adds encrypted authenticator enrollment, profiles, one-time handoffs and revocable sessions. Add a new migration for future schema changes. Keep this migration history separate from the desktop JSON version.
 
 With Docker running, use `mvn -pl backend -am -Pintegration verify` for a disposable PostgreSQL integration suite, or `mvn -Pintegration verify` for the entire project. The normal desktop build and unit tests do not require Docker. Linux CI runs the integration profile.
 
@@ -61,11 +63,19 @@ New books include the walkthrough. When upgrading a version 1 save, the app reus
 
 ## Local profile and accounts
 
-The desktop app starts in guest mode. No sign-in, database, API key or network connection is required to use the packaged application. Select the circular icon below the XP bar and choose **Account**. You can view your level, lifetime XP, page count and completed quests. Choose **Edit profile** to change the display name or select one of five avatars. **Save profile** applies your changes to the local book. **Back to quests** or **Escape** returns to the same map.
+The desktop app starts in guest mode. No sign-in, database, API key or network connection is required to use the packaged application. The circular icon below the XP bar opens a menu with separate **Account** and **Avatar** views. Choose **Avatar** to preview an icon and select **Save avatar**. Guests save their choice locally. The **×** at the top right of either view or **Escape** returns to the same map.
 
-With [optional Identity Platform configuration](run.md#optional-account-setup), **Sign in**, **Create account** and **Recover account** open the system browser. Verify your email before signing in, or choose **Continue with Google** when enabled. Passwords go directly to Identity Platform. Spring Security checks the signed ID token before resolving a QuestBook UUID from the issuer and subject. A changed email keeps the same account.
+With [optional account setup](run.md#optional-account-setup), open **Sign in** or **Create account**. The hosted QuestBook portal accepts a verified email address and password. Scan the QR code in Google Authenticator or enter the setup key manually, then confirm the six-digit code. A verified provider identity alone cannot open a QuestBook account.
 
-**Remember me on this device** stores a refresh credential using Windows DPAPI or macOS Keychain. Use **Resume saved session** after restarting. **Sign out** clears this device’s session. The editor continues to use the same local guest book, which is visible to anyone using that OS login. Signing in does not upload pages, grant page permissions or sync XP. Sharing remains a preview.
+**Every sign-in requires a fresh authenticator code.** There is no saved login, authenticator bypass or account recovery. Losing access to your authenticator can permanently lock you out.
+
+The account sidebar has five sections that require sign-in. **Profile** edits your cloud display name. **Cloud pages** lets you upload a private copy of a local page and reopen it on another device. **Security** explains mandatory TOTP and lets email users change their password. **Devices** lists active sessions and supports remote sign-out. **Privacy** exports profile and device information or starts permanent deletion of your account and cloud pages. Changing a password or deleting an account requires a signed-in session, fresh browser login and TOTP. The back arrow on **Sign in** and **Create account** returns to the section you opened them from.
+
+### Private cloud pages
+
+Choose **Account → Cloud pages**, select a local page and click **Upload page**. QuestBook first saves a one-page backup in `~/.irlquestbook/upload-backups/`. The copy includes quests, connections, tasks, rewards and their progress. Your guest profile, total XP and other pages stay on the device. The local and cloud copies are independent.
+
+Use **Open** to edit the cloud copy. You can assign a quest to yourself in its details. Click **Save changes** to publish your edits to your private library. Repeating the same upload keeps one cloud copy. If another device saved a newer version, keep a record of your pending edits before closing, then reopen the page and reapply them. There is no automatic merge. Member access, shared progress and XP attribution are planned for later phases.
 
 In the detail panel, **Previous quest** and **Next quest** appear when there is exactly one connection in that direction. You can preview locked quests without completing anything. Choose ambiguous paths on the map.
 

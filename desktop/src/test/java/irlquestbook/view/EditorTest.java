@@ -49,19 +49,54 @@ class EditorTest {
                     view.applyCss();
                     view.layout();
                     assertInstanceOf(AccountView.class, view.getCenter());
-                    assertTrue(view.getLeft().isDisabled());
-                    for (String action :
-                            java.util.List.of("Sign in", "Create account", "Recover account")) {
-                        button(view, action).fire();
-                        assertTrue(button(view, "Continue in browser").isDisabled());
-                        assertNull(view.lookup(".password-field"));
-                        button(view, "Back to account").fire();
+                    assertFalse(view.getLeft().isDisabled());
+                    assertNull(view.getLeft().lookup(".account-exit"));
+                    assertThrows(
+                            java.util.NoSuchElementException.class, () -> button(view, "Avatar"));
+                    Button exit = topRightExit(view);
+                    for (String section :
+                            java.util.List.of(
+                                    "Cloud pages", "Security", "Devices", "Privacy", "Profile")) {
+                        button(view, section).fire();
+                        assertEquals(
+                                section,
+                                ((Label) view.getCenter().lookup(".profile-title")).getText());
+                        assertTrue(
+                                view.getCenter().lookupAll(".label").stream()
+                                        .anyMatch(
+                                                n ->
+                                                        n instanceof Label label
+                                                                && "Sign in to view this content"
+                                                                        .equals(label.getText())));
+                        assertNull(view.lookup(".account-back"));
+                        assertThrows(
+                                java.util.NoSuchElementException.class,
+                                () -> button(view, "Go to profile"));
+                        for (String action : java.util.List.of("Sign in", "Create account")) {
+                            button(view, action).fire();
+                            assertTrue(button(view, "Continue in browser").isDisabled());
+                            assertNull(view.lookup(".password-field"));
+                            Button back = (Button) view.lookup(".account-back");
+                            assertTrue(back.getText().isEmpty());
+                            assertNotNull(back.getGraphic());
+                            back.fire();
+                            assertEquals(
+                                    section,
+                                    ((Label) view.getCenter().lookup(".profile-title")).getText());
+                        }
                     }
-                    button(view, "Edit profile").fire();
-                    TextField name = (TextField) view.getCenter().lookup(".text-field");
-                    name.setText("   ");
-                    assertTrue(button(view, "Save profile").isDisabled());
-                    name.setText("Reader");
+                    exit.fire();
+                    assertSame(map, view.lookup(".page"));
+                    menu.getItems().get(1).fire();
+                    view.applyCss();
+                    view.layout();
+                    assertInstanceOf(AvatarView.class, view.getCenter());
+                    assertInstanceOf(SidebarView.class, view.getLeft());
+                    assertNull(view.lookup(".account-navigation"));
+                    exit = topRightExit(view);
+                    assertNull(view.lookup(".account-back"));
+                    assertNull(view.getCenter().lookup(".text-field"));
+                    String originalName = book.getProfile().getUsername();
                     ToggleButton star =
                             (ToggleButton)
                                     view.lookupAll(".avatar-choice").stream()
@@ -69,23 +104,33 @@ class EditorTest {
                                             .findFirst()
                                             .orElseThrow();
                     star.fire();
-                    button(view, "Save profile").fire();
-                    button(view, "Back to quests").fire();
+                    assertNotEquals(Avatar.STAR, book.getProfile().avatarProperty().get());
+                    button(view, "Save avatar").fire();
+                    exit.fire();
                     assertSame(map, view.lookup(".page"));
                     assertFalse(view.getLeft().isDisabled());
                     PageRepository store = new JsonPersistence(dir.resolve("guest.json"));
                     store.save(BookData.capture(book));
                     var loaded = store.load().orElseThrow().getProfile();
-                    assertEquals("Reader", loaded.getUsername());
+                    assertEquals(originalName, loaded.getUsername());
                     assertEquals(Avatar.STAR, loaded.avatarProperty().get());
+
+                    // The menu shortcut enters Avatar directly, and closing discards previews.
                     menu.getItems().get(1).fire();
                     view.applyCss();
                     view.layout();
-                    button(view, "Back to account").fire();
-                    button(view, "Sign in").fire();
-                    button(view, "Forgot password?").fire();
-                    button(view, "Continue as guest").fire();
+                    assertInstanceOf(AvatarView.class, view.lookup(".avatar-view"));
+                    assertInstanceOf(AvatarView.class, view.getCenter());
+                    assertTrue(button(view, "Save avatar").isDisabled());
+                    ((ToggleButton)
+                                    view.lookupAll(".avatar-choice").stream()
+                                            .filter(n -> "heart".equals(n.getAccessibleText()))
+                                            .findFirst()
+                                            .orElseThrow())
+                            .fire();
+                    ((Button) view.lookup(".account-exit")).fire();
                     assertSame(map, view.lookup(".page"));
+                    assertEquals(Avatar.STAR, book.getProfile().avatarProperty().get());
                     return null;
                 });
     }
@@ -1381,6 +1426,17 @@ class EditorTest {
                     assertEquals(30, store.load().orElseThrow().getProfile().getTotalXP());
                     return null;
                 });
+    }
+
+    private static Button topRightExit(QuestBookView view) {
+        Button exit = (Button) view.getCenter().lookup(".account-exit");
+        assertTrue(exit.getText().isEmpty());
+        assertNotNull(exit.getGraphic());
+        assertTrue(exit.getLayoutY() < 32);
+        assertTrue(
+                exit.getBoundsInParent().getMaxX()
+                        > view.getCenter().getLayoutBounds().getWidth() - 32);
+        return exit;
     }
 
     private static Button button(Parent root, String label) {

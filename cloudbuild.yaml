@@ -1,0 +1,39 @@
+timeout: 1800s
+options:
+  logging: CLOUD_LOGGING_ONLY
+substitutions:
+  _DEPLOY: 'false'
+  _RUNTIME_VERSION: '1'
+  _MIGRATION_VERSION: '1'
+  _TOTP_VERSION: '2'
+steps:
+  - id: compile-and-test
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', 'questbook:$BUILD_ID', '.']
+  - id: verify-release
+    name: gcr.io/cloud-builders/docker
+    entrypoint: sh
+    args: ['deploy/check-image.sh', 'questbook:$BUILD_ID']
+  - id: publish
+    name: gcr.io/cloud-builders/docker
+    entrypoint: sh
+    env: ['DEPLOY=${_DEPLOY}']
+    args:
+      - -ec
+      - |
+        if [ "$$DEPLOY" = true ]; then
+          test "$PROJECT_ID" = questbookirl
+          docker tag questbook:$BUILD_ID us-central1-docker.pkg.dev/$PROJECT_ID/questbook/api:$BUILD_ID
+          docker push us-central1-docker.pkg.dev/$PROJECT_ID/questbook/api:$BUILD_ID
+        fi
+  - id: migrate-and-stage
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    entrypoint: bash
+    args: ['deploy/stage.sh']
+    env:
+      - 'DEPLOY=${_DEPLOY}'
+      - 'PROJECT=$PROJECT_ID'
+      - 'RELEASE=$BUILD_ID'
+      - 'RUNTIME_VERSION=${_RUNTIME_VERSION}'
+      - 'MIGRATION_VERSION=${_MIGRATION_VERSION}'
+      - 'TOTP_VERSION=${_TOTP_VERSION}'

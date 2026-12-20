@@ -7,9 +7,8 @@ public interface AuthService {
     enum Action {
         SIGN_IN,
         REGISTER,
-        RECOVER,
-        GOOGLE,
-        RESTORE,
+        PASSWORD,
+        DELETE,
         SIGN_OUT
     }
 
@@ -19,10 +18,6 @@ public interface AuthService {
 
     /** Launch a provider-managed flow without collecting passwords in JavaFX. */
     void start(Action action);
-
-    default void start(Action action, boolean remember) {
-        start(action);
-    }
 
     default boolean busy() {
         return false;

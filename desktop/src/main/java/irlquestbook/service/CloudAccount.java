@@ -1,46 +1,36 @@
 package irlquestbook.service;
 
+import com.google.gson.GsonBuilder;
+
 import irlquestbook.shared.Profile;
 
 import javafx.application.Platform;
 
-import java.time.*;
+import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 
-/** One desktop login at a time. The guest repository is never passed to the provider. */
+/** One in-memory device session. No saved credential can skip the next TOTP challenge. */
 public final class CloudAccount implements AuthService, AccountService, AutoCloseable {
     private final IdentityClient client;
-    private final SessionVault vault;
-    private final Consumer<String> browser;
-    private final AccountService local;
+    private final AccountService guest;
+    private final CloudPages pages;
+    private final Consumer<String> open;
+    private final Consumer<Runnable> dispatch;
     private final ScheduledExecutorService worker =
             Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().factory());
-    private IdentityClient.Session active;
-    private String message = "";
-    private Future<?> task, renewal;
-    private Runnable listener;
+    private IdentityClient.Account active;
     private BrowserLogin waiting;
-    private boolean remembered;
-    private int generation;
-    private final Consumer<Runnable> dispatch;
+    private String message = "";
+    private boolean busy, closed, checking;
+    private Runnable listener;
 
-    /** Missing or invalid configuration leaves guest startup fully offline. */
     public static CloudAccount configured(AccountService guest, Consumer<String> open) {
-        var env = System.getenv();
+        String url = System.getenv("QUESTBOOK_API_URL");
+        if (url == null || url.isBlank()) return null;
         try {
-            String project = env.getOrDefault("QUESTBOOK_PROJECT_ID", "");
-            if (project.isBlank()) return null;
-            var client =
-                    new IdentityClient(
-                            project,
-                            env.getOrDefault("QUESTBOOK_API_KEY", ""),
-                            env.getOrDefault("QUESTBOOK_GOOGLE_CLIENT_ID", ""),
-                            env.getOrDefault("QUESTBOOK_GOOGLE_CLIENT_SECRET", ""),
-                            env.getOrDefault("QUESTBOOK_API_URL", "http://127.0.0.1:8080"));
-            return new CloudAccount(
-                    client, SessionVault.open(project), guest, open, Platform::runLater);
+            return new CloudAccount(new IdentityClient(url), guest, open, Platform::runLater);
         } catch (IllegalArgumentException invalid) {
             return null;
         }
@@ -48,208 +38,69 @@ public final class CloudAccount implements AuthService, AccountService, AutoClos
 
     CloudAccount(
             IdentityClient client,
-            SessionVault vault,
             AccountService guest,
             Consumer<String> open,
             Consumer<Runnable> dispatch) {
         this.client = client;
-        this.vault = vault;
-        local = guest;
-        browser = open;
+        this.guest = guest;
+        this.pages =
+                new CloudPages(
+                        this,
+                        client,
+                        worker,
+                        dispatch,
+                        Path.of(
+                                System.getProperty("user.home"),
+                                ".irlquestbook",
+                                "upload-backups"));
+        this.open = open;
         this.dispatch = dispatch;
+        worker.scheduleWithFixedDelay(
+                () ->
+                        dispatch.accept(
+                                () -> {
+                                    if (active != null && !busy && !closed) refresh(true);
+                                }),
+                30,
+                30,
+                TimeUnit.SECONDS);
     }
 
     public Optional<UUID> currentUser() {
-        return Optional.ofNullable(active).map(IdentityClient.Session::id);
+        return Optional.ofNullable(active).map(IdentityClient.Account::id);
+    }
+
+    public CloudPages pages() {
+        return pages;
     }
 
     public Profile profile(Optional<UUID> user) {
-        if (user.isEmpty()) return local.profile(user);
-        if (!user.equals(currentUser())) throw new IllegalStateException("Account changed");
-        return new Profile(active.email(), Profile.Avatar.USER, 0, 0, 0, 0);
+        if (user.isEmpty()) return guest.profile(user);
+        if (!currentUser().equals(user)) throw new IllegalStateException("Account changed");
+        return new Profile(active.name(), active.avatar(), 0, 0, 0, 0);
     }
 
-    public boolean busy() {
-        return task != null;
+    public String email() {
+        return active == null ? "" : active.email();
     }
 
-    public String message() {
-        return message;
-    }
+    public record Device(UUID id, String name, String created, String expires, boolean current) {}
 
-    public void listen(Runnable change) {
-        listener = change;
-    }
-
-    private void notifyView() {
-        if (listener != null) listener.run();
+    public List<Device> devices() {
+        if (active == null) return List.of();
+        return active.devices().stream()
+                .map(d -> new Device(d.id(), d.name(), d.created(), d.expires(), d.current()))
+                .toList();
     }
 
     public boolean available(Action action) {
-        if (busy()) return false;
-        if (active != null || action == Action.SIGN_OUT)
-            return active != null && action == Action.SIGN_OUT;
-        return switch (action) {
-            case GOOGLE -> !client.client.isBlank();
-            case RESTORE -> vault != null;
-            default -> true;
-        };
+        return !busy
+                && !closed
+                && ((active == null) == (action == Action.SIGN_IN || action == Action.REGISTER));
     }
 
-    public void start(Action action) {
-        start(action, false);
-    }
-
-    public void start(Action action, boolean remember) {
-        if (!available(action)) return;
-        if (action == Action.SIGN_OUT) {
-            if (renewal != null) renewal.cancel(false);
-            active = null;
-        }
-        run(action, remember && vault != null, null);
-    }
-
-    /** All network and credential operations are serialized off the JavaFX thread. */
-    private void run(Action action, boolean remember, IdentityClient.Session previous) {
-        int request = ++generation;
-        message =
-                previous != null
-                        ? "Refreshing sign-in…"
-                        : switch (action) {
-                            case SIGN_OUT -> "Signing out…";
-                            case RESTORE -> "Checking saved session…";
-                            default -> "Finish in your browser within five minutes.";
-                        };
-        task =
-                worker.submit(
-                        () -> {
-                            try {
-                                if (action == Action.SIGN_OUT) {
-                                    if (vault != null) vault.clear();
-                                    finish(request, null, false, "Signed out on this device.");
-                                    return;
-                                }
-                                String token =
-                                        previous != null
-                                                ? previous.refresh()
-                                                : action == Action.RESTORE
-                                                        ? vault.read()
-                                                        : login(action);
-                                if (token.equals("RESET") || token.equals("VERIFY")) {
-                                    finish(
-                                            request,
-                                            null,
-                                            false,
-                                            token.equals("RESET")
-                                                    ? "Check your inbox for a reset link if the"
-                                                          + " account exists."
-                                                    : "Verify your email, then sign in again.");
-                                    return;
-                                }
-                                if (token.isBlank()) throw new IllegalArgumentException();
-                                var session = client.refresh(token);
-                                if (!session.expires().isAfter(Instant.now())
-                                        || previous != null && !session.id().equals(previous.id()))
-                                    throw new IllegalStateException();
-                                boolean persist =
-                                        remember || previous == null && action == Action.RESTORE;
-                                if (Thread.interrupted()) return;
-                                if (vault != null) {
-                                    if (persist) vault.save(session.refresh());
-                                    else if (previous == null) vault.clear();
-                                }
-                                finish(
-                                        request,
-                                        session,
-                                        persist,
-                                        "Signed in. The quest editor still uses your local book.");
-                            } catch (CancellationException cancelled) {
-                                finish(request, null, false, "Cancelled.");
-                            } catch (Exception failure) {
-                                finish(
-                                        request,
-                                        null,
-                                        false,
-                                        previous != null
-                                                ? "Session expired. Sign in again."
-                                                : switch (action) {
-                                                    case SIGN_OUT ->
-                                                            "Signed out of the app. Could not"
-                                                                + " remove the saved credential"
-                                                                + " from this device.";
-                                                    case RESTORE ->
-                                                            "No usable saved session. Please sign"
-                                                                + " in.";
-                                                    default ->
-                                                            "Could not finish. Check your"
-                                                                + " connection and account"
-                                                                + " settings, then try again.";
-                                                });
-                            }
-                        });
-        notifyView();
-    }
-
-    private String login(Action action) throws Exception {
-        try (var callback = new BrowserLogin(action, client.key)) {
-            String url =
-                    action == Action.GOOGLE
-                            ? callback.googleUrl(client.client)
-                            : callback.origin + "/" + callback.state;
-            dispatch.accept(
-                    () -> {
-                        waiting = callback;
-                        notifyView();
-                        browser.accept(url);
-                    });
-            String result = callback.await();
-            dispatch.accept(
-                    () -> {
-                        waiting = null;
-                        message = "Checking account…";
-                        notifyView();
-                    });
-            if (action == Action.GOOGLE && !result.isBlank())
-                return client.google(callback, result);
-            return result;
-        }
-    }
-
-    /** Drop callbacks from cancelled flows and renew shortly before provider expiry. */
-    private void finish(
-            int request, IdentityClient.Session session, boolean persist, String notice) {
-        dispatch.accept(
-                () -> {
-                    if (request != generation) return;
-                    waiting = null;
-                    active = session;
-                    remembered = persist;
-                    message = notice;
-                    task = null;
-                    if (session != null) {
-                        long delay =
-                                Math.max(
-                                        1,
-                                        Duration.between(Instant.now(), session.expires())
-                                                        .toSeconds()
-                                                - 60);
-                        renewal =
-                                worker.schedule(
-                                        () ->
-                                                dispatch.accept(
-                                                        () -> {
-                                                            if (request == generation
-                                                                    && active == session)
-                                                                run(
-                                                                        Action.RESTORE,
-                                                                        remembered,
-                                                                        session);
-                                                        }),
-                                        delay,
-                                        TimeUnit.SECONDS);
-                    }
-                    notifyView();
-                });
+    public boolean busy() {
+        return busy;
     }
 
     public boolean canCancel() {
@@ -260,11 +111,191 @@ public final class CloudAccount implements AuthService, AccountService, AutoClos
         if (waiting != null) waiting.cancel();
     }
 
+    public String message() {
+        return message;
+    }
+
+    public void listen(Runnable refresh) {
+        listener = refresh;
+    }
+
+    private void changed() {
+        if (!closed && listener != null) listener.run();
+    }
+
+    /** Serialize server operations. Only the UI thread may replace the visible account snapshot. */
+    @FunctionalInterface
+    private interface Request {
+        IdentityClient.Account run() throws Exception;
+    }
+
+    private void submit(String progress, String done, boolean quiet, Request request) {
+        if (busy || closed) return;
+        if (quiet) {
+            if (checking) return;
+            checking = true;
+        } else busy = true;
+        if (!quiet) {
+            message = progress;
+            changed();
+        }
+        var before = active;
+        worker.execute(
+                () -> {
+                    try {
+                        complete(request.run(), done, quiet);
+                    } catch (VerificationRequired verify) {
+                        complete(
+                                null,
+                                "Verify your email, then sign in to set up Google Authenticator.",
+                                false);
+                    } catch (CancellationException cancelled) {
+                        complete(before, "Cancelled.", false);
+                    } catch (IdentityClient.Expired denied) {
+                        client.forget();
+                        complete(null, "Sign in again with a fresh authenticator code.", quiet);
+                    } catch (Exception failure) {
+                        if (quiet) {
+                            complete(before, "", true);
+                            return;
+                        }
+                        if (before == null) client.forget();
+                        complete(
+                                before,
+                                "Could not confirm the request. Check your connection or try"
+                                        + " again.",
+                                false);
+                    }
+                });
+    }
+
+    private void complete(IdentityClient.Account next, String notice, boolean quiet) {
+        dispatch.accept(
+                () -> {
+                    if (closed) return;
+                    if (quiet) {
+                        checking = false;
+                        if (busy || Objects.equals(active, next)) return;
+                    } else {
+                        busy = false;
+                        waiting = null;
+                    }
+                    active = next;
+                    message = notice;
+                    changed();
+                });
+    }
+
+    public void start(Action action) {
+        if (!available(action)) return;
+        if (action == Action.SIGN_OUT) {
+            active = null;
+            submit(
+                    "Signing out…",
+                    "Signed out.",
+                    false,
+                    () -> {
+                        client.logout();
+                        return null;
+                    });
+            return;
+        }
+        String done =
+                switch (action) {
+                    case PASSWORD -> "Password changed. Sign in again.";
+                    case DELETE -> "Account deleted. Your local questbook is unchanged.";
+                    default -> "Signed in. The quest editor still uses your local book.";
+                };
+        submit(
+                "Continue in your browser within five minutes.",
+                done,
+                false,
+                () -> {
+                    boolean manage = action == Action.PASSWORD || action == Action.DELETE;
+                    String proof = manage ? client.intent(action) : null;
+                    try (var callback = new BrowserLogin()) {
+                        String url = callback.portal(client.api, action, proof);
+                        dispatch.accept(
+                                () -> {
+                                    if (closed) return;
+                                    waiting = callback;
+                                    changed();
+                                    open.accept(url);
+                                });
+                        String code = callback.await();
+                        if (manage) {
+                            if (!code.equals(action.name())) throw new IllegalStateException();
+                            client.forget();
+                            return null;
+                        }
+                        if ("VERIFY".equals(code)) throw new VerificationRequired();
+                        client.exchange(code, callback.verifier);
+                        return client.account();
+                    }
+                });
+    }
+
+    private static class VerificationRequired extends Exception {}
+
+    public void update(String name, Profile.Avatar avatar) {
+        if (active != null)
+            submit("Saving…", "Profile saved.", false, () -> client.edit(name, avatar));
+    }
+
+    public void refresh(boolean quiet) {
+        if (active != null) submit("Checking sessions…", "", quiet, client::account);
+    }
+
+    public void revoke(UUID id) {
+        if (active != null)
+            submit(
+                    "Signing out device…",
+                    "Device signed out.",
+                    false,
+                    () -> {
+                        client.revoke(id);
+                        return client.account();
+                    });
+    }
+
+    public void export(Path path) {
+        Path save = Path.of(System.getProperty("user.home"), ".irlquestbook", "questbook.json");
+        if (path.toAbsolutePath().normalize().equals(save) || Files.isSymbolicLink(path)) {
+            message = "Choose an export file separate from your local save.";
+            changed();
+            return;
+        }
+        if (active != null)
+            submit(
+                    "Exporting…",
+                    "Account data exported.",
+                    false,
+                    () -> {
+                        var data = client.account();
+                        Files.writeString(
+                                path, new GsonBuilder().setPrettyPrinting().create().toJson(data));
+                        return data;
+                    });
+    }
+
     public void close() {
-        generation++;
-        cancel();
-        worker.shutdownNow();
-        active = null;
+        closed = true;
         listener = null;
+        active = null;
+        cancel();
+        worker.execute(
+                () -> {
+                    try {
+                        client.logout();
+                    } catch (Exception ignored) {
+                        client.forget();
+                    }
+                });
+        worker.shutdown();
+        try {
+            worker.awaitTermination(2, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

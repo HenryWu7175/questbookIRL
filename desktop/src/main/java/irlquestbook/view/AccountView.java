@@ -1,10 +1,9 @@
 package irlquestbook.view;
 
-import irlquestbook.model.UserProfile;
+import irlquestbook.model.QuestBook;
 import irlquestbook.service.*;
 import irlquestbook.service.AuthService.Action;
 import irlquestbook.shared.Limits;
-import irlquestbook.shared.Profile.Avatar;
 
 import javafx.geometry.*;
 import javafx.scene.control.*;
@@ -13,42 +12,76 @@ import javafx.scene.layout.*;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 
-import java.util.Locale;
+import java.util.EnumMap;
 
-/** In-app account pages. The guest editor writes only to the local player profile. */
-final class AccountView extends ScrollPane {
+/** Private account sections and the browser sign-in entry points. */
+final class AccountView extends StackPane {
     private final AuthService auth;
+    private final QuestBook local;
     private final AccountService accounts;
-    private final UserProfile guest;
+    private final ScrollPane scroll = new ScrollPane();
     private final Runnable close;
     private final VBox body = new VBox(16);
-    private final CheckBox remember = new CheckBox("Remember me on this device");
+    private final VBox navigation = new VBox(8);
 
-    AccountView(
-            UserProfile guest,
-            AuthService auth,
-            AccountService accounts,
-            Runnable close,
-            boolean edit) {
-        this.guest = guest;
+    private enum Section {
+        PROFILE("Profile", Feather.USER),
+        CLOUD_PAGES("Cloud pages", Feather.CLOUD),
+        SECURITY("Security", Feather.SHIELD),
+        DEVICES("Devices", Feather.MONITOR),
+        PRIVACY("Privacy", Feather.LOCK);
+
+        final String title;
+        final Feather symbol;
+
+        Section(String title, Feather symbol) {
+            this.title = title;
+            this.symbol = symbol;
+        }
+    }
+
+    private final EnumMap<Section, Button> tabs = new EnumMap<>(Section.class);
+    private Section selected = Section.PROFILE;
+
+    AccountView(QuestBook local, AuthService auth, AccountService accounts, Runnable close) {
+        this.local = local;
         this.auth = auth;
         this.accounts = accounts;
         this.close = close;
-        getStyleClass().add("account-view");
-        setFitToWidth(true);
-        setFitToHeight(true);
-        setHbarPolicy(ScrollBarPolicy.NEVER);
+        scroll.getStyleClass().add("account-view");
+        scroll.setFitToWidth(true);
+        scroll.setFitToHeight(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         body.setMaxWidth(540);
         body.setPadding(new Insets(26));
         StackPane frame = new StackPane(body);
         StackPane.setAlignment(body, Pos.TOP_CENTER);
-        setContent(frame);
+        scroll.setContent(frame);
+        getChildren().addAll(scroll, QuestBookView.exitButton("Exit account", close));
+        navigation.getStyleClass().addAll("sidebar", "account-navigation");
+        navigation.setPadding(new Insets(24, 12, 12, 12));
+        navigation.getChildren().add(label("Account", "profile-value"));
+        for (Section section : Section.values()) {
+            Button tab =
+                    button(
+                            section.title,
+                            () -> {
+                                selected = section;
+                                showSection();
+                                if (section == Section.DEVICES
+                                        && auth instanceof CloudAccount cloud) cloud.refresh(true);
+                            });
+            tab.setGraphic(new FontIcon(section.symbol));
+            tab.setMaxWidth(Double.MAX_VALUE);
+            tab.setAlignment(Pos.CENTER_LEFT);
+            tabs.put(section, tab);
+            navigation.getChildren().add(tab);
+        }
         sceneProperty()
                 .addListener(
                         (observable, previous, current) ->
-                                auth.listen(current == null ? null : this::overview));
-        if (edit && auth.currentUser().isEmpty()) editProfile();
-        else overview();
+                                auth.listen(current == null ? null : this::showSection));
+        showSection();
     }
 
     private static Button button(String text, Runnable action) {
@@ -65,41 +98,141 @@ final class AccountView extends ScrollPane {
         return label;
     }
 
-    static FontIcon icon(Avatar avatar) {
-        return new FontIcon(Feather.valueOf(avatar.name()));
+    private static Button iconButton(
+            Feather icon, String description, String style, Runnable action) {
+        Button control = button("", action);
+        control.setGraphic(new FontIcon(icon));
+        control.setAccessibleText(description);
+        control.setTooltip(new Tooltip(description));
+        control.getStyleClass().add(style);
+        return control;
     }
 
-    private void header(String title, boolean home) {
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox top =
-                new HBox(
-                        8,
-                        label(title, "profile-title"),
-                        gap,
-                        home
-                                ? button("Back to quests", close)
-                                : button("Back to account", this::overview));
+    private HBox header(String title) {
+        HBox top = new HBox(12, label(title, "profile-title"));
         top.setAlignment(Pos.CENTER_LEFT);
         body.getChildren().setAll(top);
-        setVvalue(0);
+        scroll.setVvalue(0);
+        return top;
     }
 
-    private VBox metric(String name, String value) {
-        VBox tile = new VBox(4, label(value, "profile-value"), label(name, "profile-muted"));
-        tile.getStyleClass().add("profile-card");
-        tile.setMaxWidth(Double.MAX_VALUE);
-        tile.setPrefWidth(1);
-        HBox.setHgrow(tile, Priority.ALWAYS);
-        return tile;
+    VBox navigation() {
+        return navigation;
     }
 
-    private void overview() {
-        header("Account", true);
+    /** Apply the same guest gate before rendering any private section. */
+    private void showSection() {
+        // A device list refresh must not close an in-progress cloud draft.
+        if (selected == Section.CLOUD_PAGES
+                && body.getChildren().stream()
+                        .anyMatch(
+                                node ->
+                                        node instanceof CloudPagesView pages
+                                                && pages.belongsTo(auth.currentUser()))) return;
+        tabs.forEach(
+                (section, tab) -> {
+                    tab.getStyleClass().remove("profile-primary");
+                    if (section == selected) tab.getStyleClass().add("profile-primary");
+                });
+        header(selected.title);
+        if (!auth.message().isBlank())
+            body.getChildren().add(label(auth.message(), "profile-muted"));
+        if (auth.busy()) {
+            if (auth.canCancel()) body.getChildren().add(button("Cancel", auth::cancel));
+            return;
+        }
         var user = auth.currentUser();
-        boolean local = user.isEmpty();
-        var profile = accounts.profile(user);
-        Label avatar = new Label("", icon(profile.avatar()));
+        if (user.isEmpty()) {
+            Button sign = button("Sign in", () -> flow(Action.SIGN_IN));
+            sign.getStyleClass().add("profile-primary");
+            body.getChildren()
+                    .addAll(
+                            label("Sign in to view this content", "profile-label"),
+                            new FlowPane(
+                                    8,
+                                    8,
+                                    sign,
+                                    button("Create account", () -> flow(Action.REGISTER))));
+            return;
+        }
+        if (selected == Section.PROFILE) {
+            profile();
+            return;
+        }
+        if (selected == Section.SECURITY) {
+            body.getChildren()
+                    .addAll(
+                            label("Google Authenticator", "profile-value"),
+                            label(
+                                    "Required for account setup and every sign-in."
+                                        + " Keep your authenticator available. Losing it"
+                                        + " can permanently lock you out.",
+                                    "profile-muted"),
+                            providerAction("Change password", Action.PASSWORD));
+            return;
+        }
+        if (!(auth instanceof CloudAccount cloud)) return;
+        if (selected == Section.CLOUD_PAGES) {
+            body.getChildren().add(new CloudPagesView(local, cloud));
+            return;
+        }
+        if (selected == Section.DEVICES) {
+            body.getChildren().add(label("Active sessions", "profile-value"));
+            for (var device : cloud.devices()) {
+                VBox tile =
+                        new VBox(
+                                8,
+                                label(
+                                        device.name() + (device.current() ? " · This device" : ""),
+                                        "profile-label"),
+                                label(
+                                        "Signed in "
+                                                + device.created()
+                                                + " · Expires "
+                                                + device.expires(),
+                                        "profile-muted"),
+                                device.current()
+                                        ? providerAction("Sign out", Action.SIGN_OUT)
+                                        : button(
+                                                "Sign out device",
+                                                () -> cloud.revoke(device.id())));
+                tile.getStyleClass().add("profile-card");
+                body.getChildren().add(tile);
+            }
+        } else if (selected == Section.PRIVACY) {
+            body.getChildren()
+                    .addAll(
+                            label("Your cloud data", "profile-value"),
+                            label(
+                                    "Export your profile and device list as JSON. Local quests and"
+                                            + " credentials are excluded.",
+                                    "profile-muted"),
+                            button(
+                                    "Export account data",
+                                    () -> {
+                                        var chooser = new javafx.stage.FileChooser();
+                                        chooser.setInitialFileName("questbook-account.json");
+                                        chooser.getExtensionFilters()
+                                                .add(
+                                                        new javafx.stage.FileChooser
+                                                                .ExtensionFilter("JSON", "*.json"));
+                                        var file = chooser.showSaveDialog(getScene().getWindow());
+                                        if (file != null) cloud.export(file.toPath());
+                                    }),
+                            new Separator(),
+                            label("Delete account", "profile-value"),
+                            label(
+                                    "Deletion permanently removes your account and cloud pages and ends all"
+                                        + " sessions. Your local book stays on this device. Confirm"
+                                        + " in your browser with a new authenticator code.",
+                                    "profile-muted"),
+                            providerAction("Review account deletion", Action.DELETE));
+        }
+    }
+
+    private void profile() {
+        var profile = accounts.profile(auth.currentUser());
+        Label avatar = new Label("", AvatarView.icon(profile.avatar()));
         avatar.getStyleClass().add("profile-avatar");
         avatar.setMinSize(54, 54);
         avatar.setAlignment(Pos.CENTER);
@@ -112,98 +245,38 @@ final class AccountView extends ScrollPane {
                 new VBox(
                         4,
                         name,
-                        label(local ? "Guest  ·  This device" : "Signed in", "profile-muted"));
+                        label(
+                                auth instanceof CloudAccount cloud ? cloud.email() : "Signed in",
+                                "profile-muted"));
         HBox.setHgrow(identity, Priority.ALWAYS);
         Button edit = button("Edit profile", this::editProfile);
-        edit.setDisable(!local);
+        edit.setDisable(!(auth instanceof CloudAccount));
         HBox row = new HBox(12, avatar, identity, edit);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("profile-card");
-        long level = 1 + profile.xp() / Limits.XP_PER_LEVEL;
-        HBox stats =
-                new HBox(
-                        9,
-                        metric("Pages", String.valueOf(profile.pages())),
-                        metric("Quests finished", profile.completed() + " / " + profile.quests()),
-                        metric("Lifetime XP", String.format("%,d", profile.xp())));
-        body.getChildren().add(row);
-        if (local)
-            body.getChildren()
-                    .addAll(
-                            label(
-                                    "Level "
-                                            + level
-                                            + "   ·   "
-                                            + profile.xp() % Limits.XP_PER_LEVEL
-                                            + " / "
-                                            + Limits.XP_PER_LEVEL
-                                            + " XP",
-                                    "profile-label"),
-                            stats,
-                            new Separator());
-        if (!auth.message().isBlank())
-            body.getChildren().add(label(auth.message(), "profile-muted"));
-        if (auth.busy()) {
-            if (auth.canCancel()) body.getChildren().add(button("Cancel", auth::cancel));
-            return;
-        }
-        if (local) {
-            Button sign = button("Sign in", () -> flow(Action.SIGN_IN));
-            sign.getStyleClass().add("profile-primary");
-            body.getChildren()
-                    .addAll(
-                            label("Cloud account", "profile-label"),
-                            label(
-                                    "Your quests and progress stay on this device. You can keep"
-                                            + " playing offline without an account.",
-                                    "profile-muted"),
-                            new FlowPane(
-                                    8,
-                                    8,
-                                    sign,
-                                    button("Create account", () -> flow(Action.REGISTER)),
-                                    button("Recover account", () -> flow(Action.RECOVER))));
-            if (auth.available(Action.RESTORE))
-                body.getChildren().add(providerAction("Resume saved session", Action.RESTORE));
-            if (!auth.available(Action.SIGN_IN))
-                body.getChildren()
-                        .add(label("Cloud sign-in is unavailable in this build.", "profile-muted"));
-        } else {
-            body.getChildren()
-                    .addAll(
-                            label("Session", "profile-label"),
-                            providerAction("Sign out", Action.SIGN_OUT));
-        }
+        body.getChildren()
+                .addAll(
+                        row,
+                        label("Session", "profile-label"),
+                        providerAction("Sign out", Action.SIGN_OUT));
     }
 
-    /** Changes are staged until Save, so Back and Escape leave the original profile intact. */
+    /** Profile changes retain the avatar selected in its dedicated view. */
     private void editProfile() {
-        header("Edit local profile", false);
-        TextField name = new TextField(guest.getUsername());
+        if (!(auth instanceof CloudAccount cloud)) return;
+        var user = auth.currentUser();
+        if (user.isEmpty()) return;
+        var current = accounts.profile(user);
+        header("Edit profile");
+        TextField name = new TextField(current.name());
         name.setAccessibleText("Display name");
         EditorLimits.name(name);
-        ToggleGroup avatars = new ToggleGroup();
-        HBox choices = new HBox(10);
-        for (Avatar avatar : Avatar.values()) {
-            ToggleButton choice = new ToggleButton("", icon(avatar));
-            String title = avatar.name().toLowerCase(Locale.ROOT);
-            choice.setAccessibleText(title);
-            choice.setTooltip(new Tooltip(title));
-            choice.setUserData(avatar);
-            choice.setToggleGroup(avatars);
-            choice.setSelected(avatar == guest.avatarProperty().get());
-            choice.getStyleClass().addAll("avatar-choice", "clickable");
-            choices.getChildren().add(choice);
-        }
         Button save =
                 button(
                         "Save profile",
                         () -> {
-                            if (auth.currentUser().isPresent()) return;
-                            guest.update(
-                                    name.getText(),
-                                    (Avatar) avatars.getSelectedToggle().getUserData());
-                            overview();
+                            if (auth.currentUser().equals(user))
+                                cloud.update(name.getText(), current.avatar());
                         });
         save.getStyleClass().add("profile-primary");
         save.disableProperty()
@@ -213,20 +286,13 @@ final class AccountView extends ScrollPane {
                                         name.getText().isBlank()
                                                 || name.getText()
                                                                 .codePointCount(0, name.getLength())
-                                                        > Limits.MAX_NAME
-                                                || avatars.getSelectedToggle() == null,
-                                name.textProperty(),
-                                avatars.selectedToggleProperty()));
+                                                        > Limits.MAX_NAME,
+                                name.textProperty()));
         body.getChildren()
                 .addAll(
                         label("Display name", "profile-label"),
                         name,
-                        label("Avatar", "profile-label"),
-                        choices,
-                        label(
-                                "These preferences are saved with your local questbook.",
-                                "profile-muted"),
-                        save);
+                        new FlowPane(8, 8, save, button("Cancel", this::showSection)));
     }
 
     /** Open the system browser so the desktop never handles a password. */
@@ -235,21 +301,25 @@ final class AccountView extends ScrollPane {
                 switch (action) {
                     case SIGN_IN -> "Sign in";
                     case REGISTER -> "Create account";
-                    case RECOVER -> "Recover account";
                     default -> throw new IllegalArgumentException();
                 };
-        header(title, false);
+        HBox top = header(title);
+        top.getChildren()
+                .addFirst(
+                        iconButton(
+                                Feather.ARROW_LEFT,
+                                "Back to " + selected.title,
+                                "account-back",
+                                this::showSection));
         String help =
                 switch (action) {
                     case SIGN_IN ->
                             "Sign in with a verified email address. Your questbook stays on this"
-                                + " device.";
+                                    + " device.";
                     case REGISTER ->
                             "Create an account and verify your email before signing in. Your local"
-                                + " pages stay private.";
-                    case RECOVER ->
-                            "Use your verified email address to request a password reset. Local"
-                                    + " guest profiles have no password.";
+                                    + " pages stay private.";
+
                     default -> throw new IllegalArgumentException();
                 };
         body.getChildren()
@@ -262,14 +332,12 @@ final class AccountView extends ScrollPane {
                                                 + " information will be sent.",
                                 "profile-muted"),
                         providerAction("Continue in browser", action));
-        if (action != Action.RECOVER && auth.available(Action.RESTORE)) {
-            remember.setStyle("-fx-text-fill: #c8d5e8;");
-            body.getChildren().add(remember);
-        }
-        if (action != Action.RECOVER && auth.available(Action.GOOGLE))
-            body.getChildren().add(providerAction("Continue with Google", Action.GOOGLE));
-        if (action == Action.SIGN_IN)
-            body.getChildren().add(button("Forgot password?", () -> flow(Action.RECOVER)));
+        body.getChildren()
+                .add(
+                        label(
+                                "Google Authenticator is required during setup and every time you"
+                                        + " sign in.",
+                                "profile-muted"));
         body.getChildren().add(button("Continue as guest", close));
     }
 
@@ -278,8 +346,8 @@ final class AccountView extends ScrollPane {
                 button(
                         text,
                         () -> {
-                            auth.start(action, remember.isSelected());
-                            overview();
+                            auth.start(action);
+                            showSection();
                         });
         button.setDisable(!auth.available(action));
         return button;

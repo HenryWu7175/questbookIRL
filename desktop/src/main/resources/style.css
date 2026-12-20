@@ -126,7 +126,11 @@
     -fx-background-color: -hex-bg-primary;
     -fx-padding: 0;
 }
-.account-view .label {
+.avatar-view {
+    -fx-background-color: -hex-bg-primary;
+    -fx-padding: 0;
+}
+.account-view .label, .avatar-view .label {
     -fx-text-fill: #443728;
 }
 .profile-title {
@@ -168,6 +172,31 @@
 }
 .avatar-choice .ikonli-font-icon {
     -fx-icon-size: 22px;
+}
+.account-navigation .profile-value {
+    -fx-padding: 0 0 10 10;
+    -fx-text-fill: #40352b;
+}
+.account-navigation .profile-action, .account-back {
+    -fx-graphic-text-gap: 10;
+}
+.account-navigation .ikonli-font-icon, .account-back .ikonli-font-icon {
+    -fx-icon-color: #40352b;
+    -fx-icon-size: 18px;
+}
+.account-exit, .account-back {
+    -fx-padding: 10;
+    -fx-background-radius: 20;
+}
+.account-exit .ikonli-font-icon {
+    -fx-icon-size: 21px;
+    -fx-icon-color: #40352b;
+}
+.avatar-preview {
+    -fx-background-radius: 44;
+}
+.avatar-preview .ikonli-font-icon {
+    -fx-icon-size: 42px;
 }
 .profile-action:hover, .avatar-choice:hover {
     -fx-background-color: -hex-button-hover;

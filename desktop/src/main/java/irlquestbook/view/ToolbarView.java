@@ -26,23 +26,26 @@ public class ToolbarView extends HBox {
         ToggleButton delete = makeToolButton(Tool.DELETE, Feather.TRASH_2);
         ToggleButton connect = makeToolButton(Tool.CONNECT, Feather.GIT_BRANCH);
 
-        boolean mac = System.getProperty("os.name").startsWith("Mac");
-        Button undo =
-                historyButton(
-                        "Undo",
-                        mac ? "Command+Z" : "Ctrl+Z",
-                        Feather.CORNER_UP_LEFT,
-                        () -> replay.accept(false));
-        Button redo =
-                historyButton(
-                        "Redo",
-                        mac ? "Command+Shift+Z" : "Ctrl+Y / Ctrl+Shift+Z",
-                        Feather.CORNER_UP_RIGHT,
-                        () -> replay.accept(true));
-        undo.disableProperty().bind(qb.history().canUndoProperty().not());
-        redo.disableProperty().bind(qb.history().canRedoProperty().not());
-        HBox.setMargin(undo, new javafx.geometry.Insets(0, 0, 0, 8));
-        this.getChildren().addAll(normal, create, delete, connect, undo, redo);
+        getChildren().addAll(normal, create, delete, connect);
+        if (replay != null) {
+            boolean mac = System.getProperty("os.name").startsWith("Mac");
+            Button undo =
+                    historyButton(
+                            "Undo",
+                            mac ? "Command+Z" : "Ctrl+Z",
+                            Feather.CORNER_UP_LEFT,
+                            () -> replay.accept(false));
+            Button redo =
+                    historyButton(
+                            "Redo",
+                            mac ? "Command+Shift+Z" : "Ctrl+Y / Ctrl+Shift+Z",
+                            Feather.CORNER_UP_RIGHT,
+                            () -> replay.accept(true));
+            undo.disableProperty().bind(qb.history().canUndoProperty().not());
+            redo.disableProperty().bind(qb.history().canRedoProperty().not());
+            HBox.setMargin(undo, new javafx.geometry.Insets(0, 0, 0, 8));
+            getChildren().addAll(undo, redo);
+        }
 
         normal.setSelected(true);
 

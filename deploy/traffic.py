@@ -1,0 +1,150 @@
+"""Check a tagged staging revision before changing traffic. Never transmit tokens to arbitrary URLs."""
+import argparse
+import base64
+import hashlib
+import http.server
+import secrets
+import time
+import urllib.parse
+import webbrowser
+import json
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import uuid
+
+SERVICE = "questbook-staging"
+GCLOUD = "gcloud.cmd" if sys.platform == "win32" else "gcloud"
+
+
+def run(*args):
+    return subprocess.check_output(
+        [GCLOUD, "run", "services", *args, "--project=questbookirl", "--region=us-central1", "--quiet"],
+        text=True,
+    )
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Reject redirects so that the bearer token stays on the selected revision."""
+
+    def redirect_request(self, *args):
+        return None
+
+
+def login(url):
+    """Use the same one-time browser handoff as the desktop, without printing credentials."""
+    if not re.fullmatch(r"https://[a-z0-9.-]+\.run\.app", url):
+        raise ValueError("Unexpected portal origin")
+    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    codes = []
+
+    class Callback(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            fields = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            if fields.get("state") != [state] or not fields.get("code"):
+                self.send_error(403)
+                return
+            codes.append(fields["code"][0])
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"Return to the release terminal.")
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Callback) as server:
+        server.timeout = 1
+        port = server.server_port
+        if not webbrowser.open(f"{url}/account/index.html#action=SIGN_IN&state={state}&challenge={challenge}&port={port}"):
+            raise RuntimeError("Run promotion on a computer with a browser.")
+        deadline = time.monotonic() + 300
+        while not codes and time.monotonic() < deadline:
+            server.handle_request()
+    if not codes:
+        raise TimeoutError("Sign-in expired.")
+    body = json.dumps({"code": codes[0], "verifier": verifier, "device": "Staging release"}).encode()
+    request = urllib.request.Request(url + "/api/v1/exchange", body, {"Content-Type": "application/json"})
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=35) as response:
+        return json.load(response)["token"]
+
+
+def logout(url, token):
+    request = urllib.request.Request(url + "/api/v1/me/session", headers={"Authorization": "Bearer " + token}, method="DELETE")
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=35):
+        pass
+
+
+def probe(url, route, expected, token=None):
+    if not re.fullmatch(r"https://[a-z0-9.-]+\.run\.app", url):
+        raise ValueError("Expected a Cloud Run service URL")
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    request = urllib.request.Request(url + "/api/v1/" + route, headers=headers)
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=35) as response:
+            status = response.status
+            data = json.load(response)
+    except urllib.error.HTTPError as error:
+        status, data = error.code, {}
+    if status != expected:
+        raise RuntimeError(f"{route} returned {status}, expected {expected}")
+    return data
+
+
+def check(url, token=None):
+    if probe(url, "health", 200).get("status") != "UP":
+        raise RuntimeError("Unhealthy database")
+    probe(url, "me", 401)
+    probe(url, "me", 401, "invalid")
+    probe(url, "pages", 401)
+    if token is not None:
+        if not token:
+            raise ValueError("Complete portal sign-in")
+        uuid.UUID(probe(url, "me", 200, token)["id"])
+
+
+def switch(revision):
+    run("update-traffic", SERVICE, "--to-revisions=" + revision + "=100")
+
+
+def release(action, revision):
+    if not re.fullmatch(SERVICE + r"-r[a-f0-9-]{12}", revision):
+        raise ValueError("Unexpected staging revision")
+    state = json.loads(run("describe", SERVICE, "--format=json"))["status"]
+    targets = state["traffic"]
+    tagged = next(t["url"] for t in targets if t.get("revisionName") == revision and t.get("url"))
+    token = login(tagged) if action == "promote" else None
+    try:
+        rollout(state, targets, action, revision, tagged, token)
+    finally:
+        if token:
+            logout(tagged, token)
+
+
+def rollout(state, targets, action, revision, tagged, token):
+    check(tagged, token)
+    print(f"Checked {revision} at {tagged}")
+    if action == "check":
+        return
+    # Refuse to replace an existing traffic split. Operators serialize releases.
+    previous = next(t["revisionName"] for t in targets if t.get("percent") == 100)
+    if previous != revision:
+        print("Previous revision:", previous)
+        switch(revision)
+    try:
+        check(state["url"], token)
+    except Exception:
+        if previous != revision:
+            switch(previous)
+        raise
+    print("Serving", revision)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["check", "promote", "rollback"])
+    parser.add_argument("revision")
+    args = parser.parse_args()
+    release(args.action, args.revision)

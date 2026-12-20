@@ -12,7 +12,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Check browser callbacks and login Keychain storage
+      - name: Check browser callbacks and in-memory sessions
         run: sh ./mvnw -B -ntp -pl desktop -am -Dtest=CloudAccountTest -Dsurefire.failIfNoSpecifiedTests=false test
   build:
     runs-on: windows-latest
@@ -37,3 +37,11 @@ jobs:
           cache: maven
       - name: Verify backend and migrations with PostgreSQL Testcontainers
         run: sh ./mvnw -B -ntp -pl backend -am -Pintegration clean verify
+      - name: Rehearse deployment failure and rollback without cloud credentials
+        run: |
+          bash deploy/test-gate.sh
+          python3 -B deploy/test_traffic.py
+      - name: Check the release container and restore a database backup
+        run: |
+          docker build -t questbook:verify .
+          sh deploy/check-image.sh questbook:verify

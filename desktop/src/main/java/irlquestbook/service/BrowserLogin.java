@@ -20,7 +20,7 @@ final class BrowserLogin implements AutoCloseable {
     final String verifier = random();
     private final CompletableFuture<String> result = new CompletableFuture<>();
 
-    BrowserLogin(Action action, String key) throws IOException {
+    BrowserLogin() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);
         origin = "http://127.0.0.1:" + server.getAddress().getPort();
         server.createContext(
@@ -29,99 +29,63 @@ final class BrowserLogin implements AutoCloseable {
                     try (request) {
                         if (!origin.substring(7)
                                         .equals(request.getRequestHeaders().getFirst("Host"))
+                                || !"GET".equals(request.getRequestMethod())
+                                || !"/".equals(request.getRequestURI().getPath())
                                 || result.isDone()) {
                             reply(request, 403, "Expired request.");
                             return;
                         }
-                        String path = request.getRequestURI().getRawPath();
-                        boolean get = request.getRequestMethod().equals("GET");
-                        if (action == Action.GOOGLE && get && path.equals("/")) {
-                            Map<String, String> query = new HashMap<>();
-                            for (String pair :
-                                    Objects.toString(request.getRequestURI().getRawQuery(), "")
-                                            .split("&")) {
-                                String[] parts = pair.split("=", 2);
-                                if (parts.length == 2)
-                                    query.put(parts[0], URLDecoder.decode(parts[1], UTF_8));
-                            }
-                            if (state.equals(query.get("state"))) {
-                                String code = query.getOrDefault("code", "");
-                                reply(
-                                        request,
-                                        200,
-                                        code.isBlank()
-                                                ? "Sign-in cancelled."
-                                                : "Return to QuestBook to check your account.");
-                                result.complete(code);
-                                return;
-                            }
-                        } else if (action != Action.GOOGLE && get && path.equals("/" + state)) {
-                            String title =
-                                    switch (action) {
-                                        case REGISTER -> "Create account";
-                                        case RECOVER -> "Reset password";
-                                        default -> "Sign in";
-                                    };
-                            try (var html = BrowserLogin.class.getResourceAsStream("/auth.html")) {
-                                reply(
-                                        request,
-                                        200,
-                                        new String(html.readAllBytes(), UTF_8)
-                                                .replace("__TITLE__", title)
-                                                .replace("__NONCE__", state)
-                                                .replace("__KEY__", key)
-                                                .replace("__ACTION__", action.name()));
-                            }
-                            return;
-                        } else if (action != Action.GOOGLE
-                                && path.equals("/finish")
-                                && request.getRequestMethod().equals("POST")
-                                && origin.equals(request.getRequestHeaders().getFirst("Origin"))
-                                && state.equals(
-                                        request.getRequestHeaders().getFirst("X-QuestBook"))) {
-                            byte[] bytes = request.getRequestBody().readNBytes(8193);
-                            if (bytes.length > 0 && bytes.length <= 8192) {
-                                reply(request, 200, "OK");
-                                result.complete(new String(bytes, UTF_8));
-                                return;
-                            }
+                        Map<String, String> query = new HashMap<>();
+                        for (String pair :
+                                Objects.toString(request.getRequestURI().getRawQuery(), "")
+                                        .split("&")) {
+                            String[] parts = pair.split("=", 2);
+                            if (parts.length == 2)
+                                query.put(parts[0], URLDecoder.decode(parts[1], UTF_8));
                         }
-                        reply(request, 403, "Invalid request.");
+                        String code = query.getOrDefault("code", "");
+                        if (!state.equals(query.get("state"))
+                                || !code.matches("[a-zA-Z0-9_-]{1,64}")) {
+                            reply(request, 403, "Invalid request.");
+                            return;
+                        }
+                        reply(
+                                request,
+                                200,
+                                code.equals("VERIFY")
+                                        ? "Check your email. Verify it, then sign in from QuestBook"
+                                                + " to complete authenticator setup."
+                                        : "Return to QuestBook. You can close this tab.");
+                        result.complete(code);
                     }
                 });
         server.start();
     }
 
-    private void reply(HttpExchange request, int status, String text) throws IOException {
-        var headers = request.getResponseHeaders();
-        headers.set("Cache-Control", "no-store");
-        headers.set("Content-Type", "text/html; charset=utf-8");
-        headers.set("Referrer-Policy", "no-referrer");
-        headers.set(
-                "Content-Security-Policy",
-                "default-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none';"
-                    + " style-src 'unsafe-inline'; script-src 'nonce-"
-                        + state
-                        + "'; connect-src 'self' https://identitytoolkit.googleapis.com");
-        byte[] bytes = text.getBytes(UTF_8);
-        request.sendResponseHeaders(status, bytes.length);
-        request.getResponseBody().write(bytes);
-        request.getResponseBody().close();
+    private void reply(HttpExchange response, int status, String text) throws IOException {
+        response.getResponseHeaders().set("Cache-Control", "no-store");
+        response.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+        response.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+        byte[] data = text.getBytes(UTF_8);
+        response.sendResponseHeaders(status, data.length);
+        response.getResponseBody().write(data);
+        response.getResponseBody().close();
     }
 
-    /** A new verifier is generated for each authorization code and never sent to the browser. */
-    String googleUrl(String client) throws GeneralSecurityException {
+    /** Only the SHA-256 challenge travels to the browser. The verifier stays on this device. */
+    String portal(URI api, Action action, String proof) throws GeneralSecurityException {
         String challenge =
                 encode(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(UTF_8)));
-        return "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&scope=openid%20email&prompt=select_account"
-                   + "&client_id="
-                + URLEncoder.encode(client, UTF_8)
-                + "&redirect_uri="
-                + URLEncoder.encode(origin + "/", UTF_8)
+        return api.resolve("/account/index.html")
+                + "#action="
+                + action
                 + "&state="
                 + state
-                + "&code_challenge_method=S256&code_challenge="
-                + challenge;
+                + "&port="
+                + server.getAddress().getPort()
+                + "&challenge="
+                + challenge
+                + (proof == null ? "" : "&proof=" + URLEncoder.encode(proof, UTF_8));
     }
 
     String await() throws Exception {

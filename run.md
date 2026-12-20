@@ -24,39 +24,79 @@ The packaged app runs without cloud services, passwords, or an internet connecti
 
 With the project environment active and dependencies already cached, use `mvn -o test` to run tests offline.
 
-## Optional account setup
+## Connect the desktop to staging
 
-Skip this section for offline use. No cloud resources are provisioned by the launch scripts.
-
-1. In a dedicated Google Cloud project, enable Identity Platform and the email/password provider. Configure verification and password reset email templates. Obtain the project's client API key for Identity Toolkit and Secure Token requests. The browser uses a random loopback port on `127.0.0.1`. Check API restrictions against both browser and native client calls.
-2. For Google sign-in, configure the [Google provider](https://cloud.google.com/identity-platform/docs/web/google) and OAuth consent screen. Create a separate [Desktop app OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app) and add its client ID to the provider’s allowed external clients. Add test users if required. The desktop binds a temporary `http://127.0.0.1:<port>/` redirect and uses state and PKCE with S256. The provider exchanges the resulting Google ID token using [signInWithIdp](https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp).
-3. Stop any previously running backend with Ctrl+C before rebuilding on Windows. In one PowerShell terminal at the project root, start Docker Desktop and run the commands below. Replace the project ID with your actual ID.
+From the repository root, use PowerShell to launch the desktop against the shared staging service. No local server, Google Cloud CLI, developer credentials or Docker are needed.
 
 ```powershell
 .\.venv\activate.ps1
-$env:QUESTBOOK_PROJECT_ID = 'your-project-id'
-.\scripts\start-backend.ps1
-```
-
-4. In a second PowerShell terminal at the same location, set the same project ID. Leave the two Google client variables unset for email-only use. Supply the desktop client secret only if issued for that desktop client. Keep all configuration outside version control. Never use a service account key or web client secret in the desktop app.
-
-```powershell
-.\.venv\activate.ps1
-$env:QUESTBOOK_PROJECT_ID = 'your-project-id'
-$env:QUESTBOOK_API_KEY = Read-Host 'Identity Platform client API key'
-$env:QUESTBOOK_GOOGLE_CLIENT_ID = Read-Host 'Google desktop client ID (optional)'
-$secret = Read-Host 'Google desktop client secret (optional)' -AsSecureString
-if ($secret.Length) { $env:QUESTBOOK_GOOGLE_CLIENT_SECRET = [System.Net.NetworkCredential]::new('', $secret).Password }
+$env:QUESTBOOK_API_URL = 'https://questbook-staging-492848782511.us-central1.run.app'
 .\mvnw.cmd -pl desktop -am -Prun-desktop -DskipTests package
 ```
 
-The desktop defaults to `http://127.0.0.1:8080`. If you change the API port, set `QUESTBOOK_API_URL` in the desktop terminal too. Remote servers require HTTPS. The backend needs only the project ID for [ID token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens). Its public health check is at [GET /api/v1/health](http://127.0.0.1:8080/api/v1/health). Opening `/api/v1/me` directly without a bearer token should return 401.
+Open **Account → Create account → Continue in browser**. Verify your email, then choose **Sign in** and enroll in Google Authenticator. Use a fresh code for each login. There is no account recovery. The desktop creates a one-time browser handoff, so a direct visit to the portal cannot sign you in.
 
-### Live checks after configuration
+The [staging health check](https://questbook-staging-492848782511.us-central1.run.app/api/v1/health) should return `{"status":"UP"}`. Staging uses a real database. Use test data and keep your local backup. To return to guest-only mode, close the app, run `Remove-Item Env:QUESTBOOK_API_URL` and relaunch.
 
-Use a test account on Windows and macOS. Open **Account → Create account**, finish in the browser within five minutes, then follow the email verification link and sign in again. Check recovery using **Recover account**. Test Google sign-in and cancellation. Confirm the desktop shows the verified email. Select **Remember me on this device** during sign-in, restart and choose **Resume saved session**. Verify that signing out removes the saved session. Switch accounts and confirm that the local book and guest XP remain unchanged.
+## Preview the login portal offline
 
-Windows stores DPAPI ciphertext under `~/.irlquestbook/<project-id>.dpapi`. macOS uses a login Keychain item named `irlquestbook.<project-id>`. If the app reports a failed logout cleanup, remove only that credential. Signing out is local to this installation. Other devices and the browser’s Google session remain signed in. Already issued bearer tokens remain valid until expiry.
+From the project root, run `.\scripts\preview-portal.ps1` in PowerShell. This opens a local HTML preview in your browser. Choose **Continue with email**, then enter the sample code `123456`. Use **Preview registration** to switch screens. The preview uses the portal layout with simulated interactions. It needs no API, Google credentials or Docker and cannot sign you in.
+
+## Optional account setup
+
+Skip this section for guest use. The backend hosts the account portal at `/account/index.html`. Start from the desktop Account menu so the portal receives the one-time handoff parameters. The browser sends passwords to Google and sends a verified provider token to the QuestBook API. The API enforces its own mandatory Google Authenticator step. Enabling a second provider-side MFA challenge would require an additional flow.
+
+1. Enable Identity Platform and email/password sign-in. Use email verification and authorize the portal hostname in the project settings. Keep other sign-in providers disabled.
+2. Obtain a web API key for those authentication APIs. This key is public browser configuration. Limit API usage to the required services and allow the backend’s Identity Toolkit deletion request. Never supply a private key or service account credential.
+3. Start Docker Desktop. Stop any previously running backend with Ctrl+C. Run the following in a PowerShell window at the project root.
+
+```powershell
+.\.venv\activate.ps1
+$env:QUESTBOOK_PROJECT_ID = 'questbookirl'
+$env:QUESTBOOK_API_KEY = Read-Host 'Firebase web API key'
+.\scripts\start-backend.ps1
+```
+
+The script generates an ignored `.questbook-totp-key` for local development unless `QUESTBOOK_TOTP_KEY` is set. Protect this Base64-encoded 32-byte AES key and back it up separately from PostgreSQL. Losing or replacing it makes enrolled seeds unreadable. Keep production keys in Secret Manager. Google Authenticator setup QR codes and manual keys are secrets. Never log or share them.
+
+4. Open a second PowerShell window at the project root.
+
+```powershell
+.\.venv\activate.ps1
+$env:QUESTBOOK_API_URL = 'http://127.0.0.1:8080'
+.\mvnw.cmd -pl desktop -am -Prun-desktop -DskipTests package
+```
+
+Remote API URLs require HTTPS. Leave `QUESTBOOK_API_URL` unset to disable browser actions. A browser needs internet access to load the integrity-checked Firebase SDK. The [health endpoint](http://127.0.0.1:8080/api/v1/health) is public. Direct visits to `/api/v1/me` should return 401.
+
+### Account checks
+
+- Choose **Account → Create account → Continue in browser**. Verify email, return to **Sign in**, and scan the QR code with Google Authenticator. Confirm a six-digit code. The setup key can also be entered manually.
+- Keep automatic time enabled. Codes change every 30 seconds. Wait for a fresh code after a successful login. Five failed attempts trigger a five-minute cooldown. Every new sign-in requires TOTP, including after restart or password change. **There is no account recovery.**
+- Each browser handoff has a five-minute desktop timeout. The one-time authorization code expires in 60 seconds and requires the desktop's SHA-256 proof. Sessions are held in memory and expire after eight hours. The API checks revocation on each request. Active desktops refresh device state every 30 seconds.
+- Check profile changes, other-device sign-out, email password change and JSON export. Test permanent deletion only with a disposable account. It removes the QuestBook profile, cloud pages, authenticator and sessions and deletes the project's Identity Platform identity. It leaves your local guest book intact.
+
+### Test private cloud storage
+
+1. Sign in with the configured backend. The offline portal preview cannot create a session.
+2. Under **Account → Cloud pages**, choose one local page and click **Upload page** twice. Confirm one entry appears and check the local backups in `$HOME\.irlquestbook\upload-backups`.
+3. Open the page in two sessions signed in to the same account on the same backend. In the first, edit a quest, select **Assigned to me** and click **Save changes**.
+4. Make a different edit in the second session and try saving. Expect a conflict. Close the draft, refresh and reopen the page to see the first edit. Verify that the guest book on each device is unchanged.
+- Older development builds may have left unused credentials at `~/.irlquestbook/<project-id>.dpapi` or in the macOS Keychain item `irlquestbook.<project-id>`. This version ignores them. Remove those specific entries if previously used.
+
+## Test the staging image locally
+
+Start Docker Desktop in Linux container mode. From the repository root in PowerShell, run these commands with Git for Windows and Python 3 installed. The checks use an isolated Docker network and a temporary PostgreSQL database. No host ports, local saves or cloud credentials are needed.
+
+```powershell
+docker build -t questbook:verify .
+if ($LASTEXITCODE) { throw 'Image build failed' }
+& 'C:\Program Files\Git\bin\bash.exe' deploy/check-image.sh questbook:verify
+& 'C:\Program Files\Git\bin\bash.exe' deploy/test-gate.sh
+python -B deploy/test_traffic.py
+```
+
+See [deploy/README.md](deploy/README.md) for the separate, billable staging procedure.
 
 ## Start the local API
 

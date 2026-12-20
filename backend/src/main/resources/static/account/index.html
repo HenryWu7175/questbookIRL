@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com; frame-src 'none'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<title>QuestBook IRL · Account</title>
+<link rel="stylesheet" href="portal.css">
+<script defer crossorigin="anonymous" integrity="sha384-b1CWci0SaI05xAJao7+U+7e+gNKOl4vZnNQHy/DYL4qnfACkhq8nV/8rasGUskSc" src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+<script defer crossorigin="anonymous" integrity="sha384-0Gg4gw2/vCGckM+XGxUmijbO/g+KBWwhLeWlPzehXm7IyXIW1dXJT3FKBdJ8wK+B" src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
+<script defer src="portal.js"></script>
+</head>
+<body>
+<main>
+<header><svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 9Q10 4 3 6V28Q10 26 18 31Q26 26 33 28V6Q26 4 18 9V31"/><path d="M7 16l3 3 5-7M22 14l7-2M22 20l7-2"/></svg> QuestBook <b>IRL</b></header>
+<div id="steps"><span></span><span></span></div>
+<h1 id="title">Sign in</h1>
+<p id="description">Continue to your desktop application. Your local questbook stays private.</p>
+<form id="identity" hidden>
+<label>Email<input type="email" id="email" autocomplete="username" required></label>
+<label>Password<input type="password" id="password" autocomplete="current-password" required></label>
+<button id="emailAction">Continue with email</button>
+</form>
+<form id="factor" hidden>
+<section id="setup" hidden>
+<img id="qr" alt="Scan with Google Authenticator" width="202" height="202">
+<details><summary>Enter a setup key instead</summary><code id="secret"></code></details>
+<p>Keep access to your authenticator. Losing it will lock you out of this account.</p>
+</section>
+<label id="newLabel" hidden>New password<input type="password" id="newPassword" autocomplete="new-password" minlength="8"></label>
+<label>Authenticator code<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></label>
+<button id="verify">Verify and continue</button>
+</form>
+<p role="status" id="status">Connecting…</p>
+<footer>Only continue if you opened this page from QuestBook on this device.</footer>
+</main></body></html>

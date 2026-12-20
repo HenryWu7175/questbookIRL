@@ -1,0 +1,7 @@
+**
+!pom.xml
+!desktop/pom.xml
+!backend/pom.xml
+!backend/src/**
+!shared/pom.xml
+!shared/src/**

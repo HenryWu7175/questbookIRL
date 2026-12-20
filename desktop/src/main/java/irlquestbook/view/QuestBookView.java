@@ -23,6 +23,7 @@ public final class QuestBookView extends BorderPane {
     private final Map<Page, PageView> pages = new HashMap<>();
     private final StackPane canvas = new StackPane();
     private PageView current;
+    private SidebarView sidebar;
     private PageView.Copy clipboard;
     private final QuestBook book;
     private final BiConsumer<Page, Quest> open;
@@ -91,21 +92,28 @@ public final class QuestBookView extends BorderPane {
                                             }
                                         }
                                 });
-        SidebarView sidebar =
+        sidebar =
                 new SidebarView(
                         book,
                         this::select,
                         openLink,
-                        editProfile -> {
+                        destination -> {
                             if (current != null) current.cancelConnection();
-                            setCenter(
-                                    new AccountView(
-                                            book.getProfile(),
-                                            auth,
-                                            accounts,
-                                            this::closeAccount,
-                                            editProfile));
-                            getLeft().setDisable(true);
+                            if (destination == SidebarView.Destination.AVATAR) {
+                                setCenter(
+                                        new AvatarView(
+                                                book.getProfile(),
+                                                auth,
+                                                accounts,
+                                                this::returnToQuests));
+                            } else {
+                                AccountView account =
+                                        new AccountView(book, auth, accounts, this::returnToQuests);
+                                setCenter(account);
+                                var sections = account.navigation();
+                                sections.prefWidthProperty().bind(sidebar.prefWidthProperty());
+                                setLeft(sections);
+                            }
                             getCenter().requestFocus();
                         },
                         sharing);
@@ -117,7 +125,7 @@ public final class QuestBookView extends BorderPane {
                     if (isDisabled()) return;
                     if (getCenter() != canvas) {
                         if (e.getCode() == KeyCode.ESCAPE) {
-                            closeAccount();
+                            returnToQuests();
                             e.consume();
                         }
                         return;
@@ -160,9 +168,21 @@ public final class QuestBookView extends BorderPane {
                 });
     }
 
-    private void closeAccount() {
+    /** Keep the exit control pinned to the content area while the page scrolls. */
+    static Button exitButton(String description, Runnable close) {
+        Button exit = new Button("", new FontIcon(Feather.X));
+        exit.setAccessibleText(description);
+        exit.setTooltip(new Tooltip(description));
+        exit.getStyleClass().addAll("profile-action", "account-exit", "clickable");
+        exit.setOnAction(event -> close.run());
+        StackPane.setAlignment(exit, Pos.TOP_RIGHT);
+        StackPane.setMargin(exit, new Insets(12));
+        return exit;
+    }
+
+    private void returnToQuests() {
         setCenter(canvas);
-        getLeft().setDisable(false);
+        setLeft(sidebar);
         canvas.requestFocus();
     }
 
@@ -186,6 +206,7 @@ public final class QuestBookView extends BorderPane {
 
     /** Hidden pages retain their canvas, never a partially selected connection. */
     private void select(Page page) {
+        if (getCenter() instanceof AvatarView) returnToQuests();
         if (current != null) {
             current.cancelConnection();
             canvas.getChildren().remove(current);

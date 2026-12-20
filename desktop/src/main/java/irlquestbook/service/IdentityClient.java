@@ -1,124 +1,116 @@
 package irlquestbook.service;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import com.google.gson.*;
+
+import irlquestbook.shared.CloudPage.*;
+import irlquestbook.shared.Profile;
 
 import java.io.*;
 import java.net.*;
 import java.net.http.*;
-import java.time.*;
+import java.time.Duration;
 import java.util.*;
 
-/**
- * Exchange provider credentials over HTTPS. Only the Identity Platform ID token goes to QuestBook.
- */
+/** Only the first-party API receives the short-lived desktop authorization code and session. */
 class IdentityClient {
-    final String project, key, client;
-    private final String secret;
-    private final URI api;
+    final URI api;
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final Gson gson = new Gson();
+    private String token;
 
-    IdentityClient(String project, String key, String client, String secret, String api) {
-        this.project = project;
-        this.key = key;
-        this.client = client;
-        this.secret = secret;
-        this.api = URI.create(api).resolve("/api/v1/me");
-        if (!project.matches("[a-z][a-z0-9-]{4,28}[a-z0-9]")
-                || !key.matches("[A-Za-z0-9_-]+")
-                || this.api.getHost() == null
-                || this.api.getUserInfo() != null
-                || !("https".equals(this.api.getScheme())
-                        || "http".equals(this.api.getScheme())
-                                && "127.0.0.1".equals(this.api.getHost())))
-            throw new IllegalArgumentException("Invalid account configuration");
+    IdentityClient(String url) {
+        api = URI.create(url).resolve("/api/v1/");
+        if (api.getHost() == null
+                || api.getUserInfo() != null
+                || !("https".equals(api.getScheme())
+                        || "http".equals(api.getScheme()) && "127.0.0.1".equals(api.getHost())))
+            throw new IllegalArgumentException("Invalid account API");
     }
 
-    static String url(String value) {
-        return URLEncoder.encode(value, UTF_8);
+    record Device(UUID id, String name, String created, String expires, boolean current) {}
+
+    record Account(
+            UUID id, String email, String name, Profile.Avatar avatar, List<Device> devices) {}
+
+    static final class Expired extends IOException {}
+
+    static final class PageConflict extends IOException {}
+
+    static final class InvalidPage extends IOException {}
+
+    private String send(String path, String method, Object body) throws Exception {
+        var request = HttpRequest.newBuilder(api.resolve(path)).timeout(Duration.ofSeconds(20));
+        if (token != null) request.header("Authorization", "Bearer " + token);
+        if (body != null) request.header("Content-Type", "application/json");
+        var response =
+                http.send(
+                        request.method(
+                                        method,
+                                        body == null
+                                                ? HttpRequest.BodyPublishers.noBody()
+                                                : HttpRequest.BodyPublishers.ofString(
+                                                        gson.toJson(body)))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() == 401) throw new Expired();
+        if (response.statusCode() == 409) throw new PageConflict();
+        if (response.statusCode() == 400 || response.statusCode() == 413) throw new InvalidPage();
+        if (response.statusCode() / 100 != 2) throw new IOException("Account request failed");
+        return response.body();
     }
 
-    private static HttpRequest post(String endpoint, String type, String body) {
-        return HttpRequest.newBuilder(URI.create(endpoint))
-                .timeout(Duration.ofSeconds(20))
-                .header("Content-Type", type)
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
+    List<Summary> pages() throws Exception {
+        return List.of(gson.fromJson(send("me/pages", "GET", null), Summary[].class));
     }
 
-    private JsonObject send(HttpRequest request) throws IOException, InterruptedException {
-        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200) throw new IOException("Authentication failed");
-        return JsonParser.parseString(response.body()).getAsJsonObject();
+    Snapshot page(UUID id) throws Exception {
+        return gson.fromJson(send("me/pages/" + id, "GET", null), Snapshot.class);
     }
 
-    String google(BrowserLogin browser, String code) throws Exception {
-        var tokens =
-                send(
-                        post(
-                                "https://oauth2.googleapis.com/token",
-                                "application/x-www-form-urlencoded",
-                                "grant_type=authorization_code&code="
-                                        + url(code)
-                                        + "&client_id="
-                                        + url(client)
-                                        + (secret.isBlank() ? "" : "&client_secret=" + url(secret))
-                                        + "&redirect_uri="
-                                        + url(browser.origin + "/")
-                                        + "&code_verifier="
-                                        + browser.verifier));
+    Snapshot write(Write write) throws Exception {
+        return gson.fromJson(send("me/pages/" + write.page().id(), "PUT", write), Snapshot.class);
+    }
+
+    void exchange(String code, String verifier) throws Exception {
+        String device = System.getProperty("os.name").replaceAll("[^a-zA-Z0-9 ._-]", "_");
         String body =
-                new Gson()
-                        .toJson(
-                                Map.of(
-                                        "postBody",
-                                        "id_token="
-                                                + url(tokens.get("id_token").getAsString())
-                                                + "&providerId=google.com",
-                                        "requestUri",
-                                        "http://localhost",
-                                        "returnSecureToken",
-                                        true));
-        return send(post(
-                        "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key="
-                                + key,
-                        "application/json",
-                        body))
-                .get("refreshToken")
+                send(
+                        "exchange",
+                        "POST",
+                        Map.of("code", code, "verifier", verifier, "device", device));
+        token = JsonParser.parseString(body).getAsJsonObject().get("token").getAsString();
+    }
+
+    String intent(AuthService.Action action) throws Exception {
+        return JsonParser.parseString(send("me/intent/" + action, "POST", null))
+                .getAsJsonObject()
+                .get("proof")
                 .getAsString();
     }
 
-    record Session(UUID id, String email, String refresh, Instant expires) {
-        public String toString() {
-            return "Session[redacted]";
+    Account account() throws Exception {
+        return gson.fromJson(send("me", "GET", null), Account.class);
+    }
+
+    Account edit(String name, Profile.Avatar avatar) throws Exception {
+        return gson.fromJson(
+                send("me", "PUT", Map.of("name", name, "avatar", avatar)), Account.class);
+    }
+
+    void revoke(UUID id) throws Exception {
+        send("me/devices/" + id, "DELETE", null);
+    }
+
+    void logout() throws Exception {
+        try {
+            if (token != null) send("me/session", "DELETE", null);
+        } finally {
+            forget();
         }
     }
 
-    /**
-     * Recheck server authorization after every refresh, including when restoring a saved session.
-     */
-    Session refresh(String credential) throws Exception {
-        var tokens =
-                send(
-                        post(
-                                "https://securetoken.googleapis.com/v1/token?key=" + key,
-                                "application/x-www-form-urlencoded",
-                                "grant_type=refresh_token&refresh_token=" + url(credential)));
-        var expires = Instant.now().plusSeconds(tokens.get("expires_in").getAsLong());
-        var me =
-                send(
-                        HttpRequest.newBuilder(api)
-                                .timeout(Duration.ofSeconds(20))
-                                .header(
-                                        "Authorization",
-                                        "Bearer " + tokens.get("id_token").getAsString())
-                                .build());
-        return new Session(
-                UUID.fromString(me.get("id").getAsString()),
-                me.get("email").getAsString(),
-                tokens.get("refresh_token").getAsString(),
-                expires);
+    void forget() {
+        token = null;
     }
 }

@@ -1,0 +1,82 @@
+#!/bin/sh
+# Run the release image in an isolated network with no published ports or host volumes.
+set -eu
+export MSYS_NO_PATHCONV=1
+image=${1:?usage: sh deploy/check-image.sh IMAGE}
+net="qb-$(date +%s)-$$"
+db="$net-db"
+api="$net-api"
+docker network create "$net" >/dev/null
+cleanup() {
+  docker rm -fv "$api" "$db" >/dev/null 2>&1 || true
+  docker network rm "$net" >/dev/null
+}
+trap cleanup EXIT
+docker run -d --name "$db" --network "$net" --network-alias db \
+  -e POSTGRES_PASSWORD=fixture -e POSTGRES_DB=questbook \
+  postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585 >/dev/null
+for i in $(seq 1 60); do
+  docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -q && break
+  sleep 1
+done
+sql() { docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$@"; }
+sql questbook <<'SQL'
+CREATE ROLE questbook_runtime LOGIN PASSWORD 'runtime';
+CREATE ROLE questbook_migrator LOGIN PASSWORD 'migrator';
+GRANT CREATE ON SCHEMA public TO questbook_migrator;
+CREATE DATABASE recovered;
+CREATE DATABASE broken;
+SQL
+sql broken -c 'CREATE TABLE incompatible(id integer)'
+migrate() {
+  docker run --rm --network "$net" -e SPRING_DATASOURCE_URL="jdbc:postgresql://db:5432/$1" \
+    -e QUESTBOOK_DB_PASSWORD=migrator "$image" migrate
+}
+# A successful job on an incompatible, unmanaged schema would bypass the rollout gate.
+if migrate broken > /dev/null 2>&1; then echo 'Unsafe migration succeeded' >&2; exit 1; fi
+migrate questbook
+migrate questbook
+sql questbook <<'SQL'
+SET ROLE questbook_runtime;
+INSERT INTO accounts(id,issuer,subject) VALUES(gen_random_uuid(),'fixture','user');
+SELECT revision FROM pages LIMIT 0;
+INSERT INTO owned_pages(owner_id,page_id,revision,graph,entity_revisions)
+SELECT id,id,1,jsonb_build_object('id',id,'name','fixture','quests','[]'::jsonb),'{}' FROM accounts;
+UPDATE owned_pages SET revision = revision + 1;
+SQL
+for denied in 'CREATE TABLE unwanted(id integer)' 'DELETE FROM pages' 'SELECT * FROM quests' 'DROP TABLE accounts'; do
+  if sql questbook -c "SET ROLE questbook_runtime; $denied" >/dev/null 2>&1; then
+    echo "Unexpected runtime privilege: $denied" >&2; exit 1
+  fi
+done
+# Restore to a different database. Keep the source untouched and check a known record.
+docker exec "$db" pg_dump -U postgres -Fc -f /tmp/check.dump questbook
+docker exec "$db" pg_restore -U postgres -d recovered -e /tmp/check.dump
+[ "$(sql recovered -Atc "SELECT count(*) FROM accounts WHERE subject='user'")" = 1 ]
+[ "$(sql recovered -Atc "SELECT revision FROM owned_pages WHERE graph->>'name'='fixture'")" = 2 ]
+docker run -d --name "$api" --network "$net" -e SPRING_PROFILES_ACTIVE=staging -e PORT=8093 \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/recovered -e QUESTBOOK_DB_PASSWORD=runtime \
+  -e QUESTBOOK_PROJECT_ID=fixture-project "$image" >/dev/null
+base=http://127.0.0.1:8093/api/v1
+for i in $(seq 1 90); do
+  if docker exec "$api" curl -fs "$base/health" | grep -q '"UP"'; then break; fi
+  if [ "$i" = 90 ] || [ "$(docker inspect -f '{{.State.Running}}' "$api")" != true ]; then
+    docker logs "$api"; exit 1
+  fi
+  sleep 1
+done
+status() { docker exec "$api" curl -s -o /dev/null -w '%{http_code}' "$@"; }
+[ "$(status "$base/me")" = 401 ]
+[ "$(status "$base/me" -H 'Authorization: Bearer invalid')" = 401 ]
+[ "$(status "$base/pages")" = 401 ]
+[ "$(status "$base/me/pages")" = 401 ]
+[ "$(status "http://127.0.0.1:8093/account/index.html")" = 200 ]
+[ "$(status "http://127.0.0.1:8093/account/portal.js")" = 200 ]
+for asset in index.html portal.js; do
+  content=$(docker exec "$api" curl -fs "http://127.0.0.1:8093/account/$asset")
+  if printf '%s' "$content" | grep -Eiq 'preview|simulated|reader@example|0[12] / 02|Continue with Google|signInWithPopup|GoogleAuthProvider'; then
+    echo "Unexpected preview or provider content in $asset" >&2
+    exit 1
+  fi
+done
+echo 'Release checks passed: migration failure, retry, privileges, restore, health and access control.'

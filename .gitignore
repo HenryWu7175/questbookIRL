@@ -3,6 +3,7 @@ target/
 /bin/
 /.venv/
 /.questbook-db-password
+/.questbook-totp-key
 /.env
 
 *.class
@@ -19,3 +20,4 @@ target/
 
 .envrc
 .direnv/
+__pycache__/
