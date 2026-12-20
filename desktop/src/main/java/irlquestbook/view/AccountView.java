@@ -77,10 +77,7 @@ final class AccountView extends StackPane {
             tabs.put(section, tab);
             navigation.getChildren().add(tab);
         }
-        sceneProperty()
-                .addListener(
-                        (observable, previous, current) ->
-                                auth.listen(current == null ? null : this::showSection));
+        new AccountNotice(this, auth, this::showSection);
         showSection();
     }
 
@@ -135,8 +132,6 @@ final class AccountView extends StackPane {
                     if (section == selected) tab.getStyleClass().add("profile-primary");
                 });
         header(selected.title);
-        if (!auth.message().isBlank())
-            body.getChildren().add(label(auth.message(), "profile-muted"));
         if (auth.busy()) {
             if (auth.canCancel()) body.getChildren().add(button("Cancel", auth::cancel));
             return;

@@ -67,7 +67,7 @@ The desktop app starts in guest mode. No sign-in, database, API key or network c
 
 With [optional account setup](run.md#optional-account-setup), open **Sign in** or **Create account**. The hosted QuestBook portal accepts a verified email address and password. Scan the QR code in Google Authenticator or enter the setup key manually, then confirm the six-digit code. A verified provider identity alone cannot open a QuestBook account.
 
-**Every sign-in requires a fresh authenticator code.** There is no saved login, authenticator bypass or account recovery. Losing access to your authenticator can permanently lock you out.
+**Every sign-in requires a fresh authenticator code.** Use **Forgot password?** on the browser sign-in card to request an email reset link. Resetting the password keeps the authenticator requirement. Losing access to your authenticator can permanently lock you out.
 
 The account sidebar has five sections that require sign-in. **Profile** edits your cloud display name. **Cloud pages** lets you upload a private copy of a local page and reopen it on another device. **Security** explains mandatory TOTP and lets email users change their password. **Devices** lists active sessions and supports remote sign-out. **Privacy** exports profile and device information or starts permanent deletion of your account and cloud pages. Changing a password or deleting an account requires a signed-in session, fresh browser login and TOTP. The back arrow on **Sign in** and **Create account** returns to the section you opened them from.
 

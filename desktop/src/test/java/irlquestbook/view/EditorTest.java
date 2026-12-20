@@ -30,6 +30,67 @@ import java.util.concurrent.*;
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
     @Test
+    void accountNoticeExpiresAndNavigationDoesNotReplayIt() throws Exception {
+        class Session implements AuthService {
+            Runnable listener;
+            String message = "Previous update";
+
+            public java.util.Optional<java.util.UUID> currentUser() {
+                return java.util.Optional.empty();
+            }
+
+            public boolean available(Action action) {
+                return false;
+            }
+
+            public void start(Action action) {
+                fail();
+            }
+
+            public String message() {
+                return message;
+            }
+
+            public void listen(Runnable change) {
+                listener = change;
+            }
+        }
+        Session auth = new Session();
+        CountDownLatch hidden = new CountDownLatch(1);
+        onFx(
+                () -> {
+                    var book = QuestBook.starterBook();
+                    var view = new AccountView(book, auth, AccountService.local(book), () -> {});
+                    var scene =
+                            new Scene(
+                                    new BorderPane(view, null, null, null, view.navigation()),
+                                    850,
+                                    600);
+                    scene.getRoot().applyCss();
+                    var notice = (Label) view.lookup(".account-notice");
+                    assertFalse(notice.isVisible());
+                    auth.message = "Saving";
+                    auth.listener.run();
+                    assertTrue(notice.isVisible());
+                    auth.message = "Profile saved.";
+                    auth.listener.run();
+                    assertEquals(auth.message, notice.getText());
+                    assertNull(view.lookup(".account-view .account-notice"));
+                    notice.visibleProperty()
+                            .addListener(
+                                    (obs, old, visible) -> {
+                                        if (!visible) {
+                                            button(view.navigation(), "Security").fire();
+                                            if (!notice.isVisible()) hidden.countDown();
+                                        }
+                                    });
+                    return null;
+                });
+        assertFalse(hidden.await(9, TimeUnit.SECONDS));
+        assertTrue(hidden.await(4, TimeUnit.SECONDS));
+    }
+
+    @Test
     void offlineAccountRoutesPreserveMapAndOnlySaveLocalPreferences(@TempDir Path dir)
             throws Exception {
         onFx(

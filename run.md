@@ -34,13 +34,13 @@ $env:QUESTBOOK_API_URL = 'https://questbook-staging-492848782511.us-central1.run
 .\mvnw.cmd -pl desktop -am -Prun-desktop -DskipTests package
 ```
 
-Open **Account → Create account → Continue in browser**. Verify your email, then choose **Sign in** and enroll in Google Authenticator. Use a fresh code for each login. There is no account recovery. The desktop creates a one-time browser handoff, so a direct visit to the portal cannot sign you in.
+Open **Account → Create account → Continue in browser**. Verify your email, then choose **Sign in** and enroll in Google Authenticator. Use a fresh code for each login. A lost authenticator cannot be recovered. The desktop creates a one-time browser handoff, so a direct visit to the portal cannot sign you in.
 
 The [staging health check](https://questbook-staging-492848782511.us-central1.run.app/api/v1/health) should return `{"status":"UP"}`. Staging uses a real database. Use test data and keep your local backup. To return to guest-only mode, close the app, run `Remove-Item Env:QUESTBOOK_API_URL` and relaunch.
 
 ## Preview the login portal offline
 
-From the project root, run `.\scripts\preview-portal.ps1` in PowerShell. This opens a local HTML preview in your browser. Choose **Continue with email**, then enter the sample code `123456`. Use **Preview registration** to switch screens. The preview uses the portal layout with simulated interactions. It needs no API, Google credentials or Docker and cannot sign you in.
+From the project root, run `.\scripts\preview-portal.ps1` in PowerShell. This opens a local HTML preview in your browser. Choose **Continue with email**, then enter the sample code `123456`. Use **Register** or **Forgot password?** to switch screens. The preview uses the portal layout with simulated interactions. It needs no API, Google credentials or Docker and cannot sign you in.
 
 ## Optional account setup
 
@@ -69,10 +69,14 @@ $env:QUESTBOOK_API_URL = 'http://127.0.0.1:8080'
 
 Remote API URLs require HTTPS. Leave `QUESTBOOK_API_URL` unset to disable browser actions. A browser needs internet access to load the integrity-checked Firebase SDK. The [health endpoint](http://127.0.0.1:8080/api/v1/health) is public. Direct visits to `/api/v1/me` should return 401.
 
+### Register or reset a password
+
+Open **Account ? Sign in ? Continue in browser**. Choose **Register** for a new account or **Forgot password?** to request a password reset email. The reset link changes your password only. Use Google Authenticator for the next sign-in. Existing QuestBook sessions expire separately. Use **Devices** to sign out other devices. If the five-minute desktop handoff expires, start again from the desktop.
+
 ### Account checks
 
 - Choose **Account → Create account → Continue in browser**. Verify email, return to **Sign in**, and scan the QR code with Google Authenticator. Confirm a six-digit code. The setup key can also be entered manually.
-- Keep automatic time enabled. Codes change every 30 seconds. Wait for a fresh code after a successful login. Five failed attempts trigger a five-minute cooldown. Every new sign-in requires TOTP, including after restart or password change. **There is no account recovery.**
+- Keep automatic time enabled. Codes change every 30 seconds. Wait for a fresh code after a successful login. Five failed attempts trigger a five-minute cooldown. Every new sign-in requires TOTP, including after restart or password change. **A lost authenticator cannot be recovered.**
 - Each browser handoff has a five-minute desktop timeout. The one-time authorization code expires in 60 seconds and requires the desktop's SHA-256 proof. Sessions are held in memory and expire after eight hours. The API checks revocation on each request. Active desktops refresh device state every 30 seconds.
 - Check profile changes, other-device sign-out, email password change and JSON export. Test permanent deletion only with a disposable account. It removes the QuestBook profile, cloud pages, authenticator and sessions and deletes the project's Identity Platform identity. It leaves your local guest book intact.
 

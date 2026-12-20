@@ -30,10 +30,7 @@ final class AvatarView extends StackPane {
         body.setMaxHeight(Region.USE_PREF_SIZE);
         body.setAlignment(Pos.CENTER);
         getChildren().addAll(body, QuestBookView.exitButton("Exit avatar", close));
-        sceneProperty()
-                .addListener(
-                        (observable, previous, current) ->
-                                auth.listen(current == null ? null : this::render));
+        new AccountNotice(this, auth, this::render);
         render();
     }
 
@@ -42,12 +39,6 @@ final class AvatarView extends StackPane {
         Label title = new Label("Avatar");
         title.getStyleClass().add("profile-title");
         body.getChildren().setAll(title);
-        if (!auth.message().isBlank()) {
-            Label status = new Label(auth.message());
-            status.setWrapText(true);
-            status.getStyleClass().add("profile-muted");
-            body.getChildren().add(status);
-        }
         if (auth.busy()) return;
         var user = auth.currentUser();
         var profile = accounts.profile(user);

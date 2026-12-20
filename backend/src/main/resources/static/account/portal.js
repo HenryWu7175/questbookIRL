@@ -3,7 +3,7 @@
 const params = new URLSearchParams(location.hash.slice(1));
 history.replaceState(null, '', location.pathname);
 const get = id => document.getElementById(id);
-const mode = params.get('action');
+let mode = params.get('action');
 const manage = ['PASSWORD', 'DELETE'].includes(mode);
 const challenge = params.get('challenge');
 const state = params.get('state');
@@ -57,18 +57,44 @@ async function begin() {
     firebase.initializeApp(config);
     auth = firebase.auth();
     await auth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+    showIdentity(mode);
+}
+
+// Keep the original desktop challenge when switching between public account forms.
+function showIdentity(next) {
+    if (manage && next !== mode) return;
+    mode = next;
+    const reset = mode === 'RESET';
+    const register = mode === 'REGISTER';
+    notice('');
     get('title').textContent = {REGISTER:'Create your account', SIGN_IN:'Sign in',
-        PASSWORD:'Change password', DELETE:'Delete account'}[mode];
+        RESET:'Reset password', PASSWORD:'Change password', DELETE:'Delete account'}[mode];
+    get('description').textContent = '';
     if (manage) get('description').textContent = 'Sign in again to confirm this change to your current account.';
-    if (mode === 'REGISTER') {
-        get('password').autocomplete = 'new-password';
-        get('emailAction').textContent = 'Create account with email';
-        get('description').textContent = 'Verify your email, then set up Google Authenticator to finish creating your account.';
-    }
+    if (register) get('description').textContent = 'Verify your email, then set up Google Authenticator to finish creating your account.';
+    if (reset) get('description').textContent = 'Enter your email to request a reset link. You’ll still need Google Authenticator to sign in.';
+    get('passwordLabel').hidden = reset;
+    get('password').disabled = reset;
+    get('password').value = '';
+    get('password').autocomplete = register ? 'new-password' : 'current-password';
+    get('emailAction').textContent = reset ? 'Send reset link' : register ? 'Create account with email' : 'Continue with email';
+    document.querySelector('nav').hidden = manage;
+    get('register').hidden = get('forgot').hidden = mode !== 'SIGN_IN';
+    get('signIn').hidden = mode === 'SIGN_IN';
     get('identity').hidden = false;
+    get('email').focus();
 }
 
 async function identify() {
+    if (mode === 'RESET') {
+        try { await auth.sendPasswordResetEmail(get('email').value.trim()); }
+        catch (error) {
+            if (error.code !== 'auth/user-not-found') throw error;
+        }
+        showIdentity('SIGN_IN');
+        notice('If an account exists for that email, check your inbox for a reset link.');
+        return;
+    }
     const method = mode === 'REGISTER' ? 'createUserWithEmailAndPassword' : 'signInWithEmailAndPassword';
     const result = await auth[method](get('email').value.trim(), get('password').value);
     get('password').value = '';
@@ -96,6 +122,7 @@ async function identify() {
     }
     if (mode === 'PASSWORD') {
         get('newLabel').hidden = false;
+        get('newPassword').disabled = false;
         get('newPassword').required = true;
         get('verify').textContent = 'Change password and sign out';
     }
@@ -120,6 +147,9 @@ async function confirmFactor() {
     return done(result.code);
 }
 
+get('register').onclick = () => showIdentity('REGISTER');
+get('forgot').onclick = () => showIdentity('RESET');
+get('signIn').onclick = () => showIdentity('SIGN_IN');
 get('identity').onsubmit = event => { event.preventDefault(); run(identify); };
 get('factor').onsubmit = event => { event.preventDefault(); run(confirmFactor); };
 run(begin);

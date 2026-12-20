@@ -18,23 +18,37 @@ $preview = @"
 <script>
 const get = id => document.getElementById(id);
 const signup = location.hash === '#register';
+const reset = location.hash === '#reset';
 const statusLine = get('status');
 document.querySelector('footer').textContent = 'Offline preview only. No accounts, emails or sessions are created.';
 get('email').value = 'reader@example.org';
 get('password').value = 'preview';
 get('email').disabled = get('password').disabled = true;
 get('identity').hidden = false;
-get('title').textContent = signup ? 'Create your account' : 'Sign in';
+get('title').textContent = reset ? 'Reset password' : signup ? 'Create your account' : 'Sign in';
 get('description').hidden = true;
-get('emailAction').textContent = signup ? 'Create account with email' : 'Continue with email';
+get('passwordLabel').hidden = reset;
+get('emailAction').textContent = reset ? 'Send reset link' : signup ? 'Create account with email' : 'Continue with email';
+document.querySelector('nav').hidden = false;
+get('register').hidden = get('forgot').hidden = signup || reset;
+get('signIn').hidden = !(signup || reset);
+function openForm(hash) { location.hash = hash; location.reload(); }
+get('register').onclick = () => openForm('register');
+get('signIn').onclick = () => openForm('signin');
+get('forgot').onclick = () => openForm('reset');
 statusLine.textContent = '';
 const toggle = document.createElement('button');
 toggle.id = 'restart';
 toggle.className = 'secondary';
 toggle.textContent = signup ? 'Preview sign in' : 'Preview registration';
 toggle.onclick = () => {location.hash = signup ? 'signin' : 'register'; location.reload();};
+toggle.hidden = true;
 document.querySelector('main').append(toggle);
 function next() {
+    if (reset) {
+        statusLine.textContent = 'Preview only. No reset email was sent.';
+        return;
+    }
     get('identity').hidden = true;
     get('steps').classList.add('active');
     get('title').textContent = signup ? 'Set up your authenticator' : 'Verify your identity';
@@ -53,6 +67,7 @@ get('factor').onsubmit = event => {
     }
     get('factor').hidden = true;
     get('title').textContent = 'Preview complete';
+    toggle.hidden = false;
     statusLine.textContent = '';
 };
 </script></body></html>
