@@ -126,11 +126,12 @@
     -fx-background-color: -hex-bg-primary;
     -fx-padding: 0;
 }
-.avatar-view {
+.avatar-view, .avatar-scroll, .avatar-scroll > .viewport,
+.settings-view, .settings-scroll, .settings-scroll > .viewport {
     -fx-background-color: -hex-bg-primary;
     -fx-padding: 0;
 }
-.account-view .label, .avatar-view .label {
+.account-view .label, .avatar-view .label, .settings-view .label {
     -fx-text-fill: #443728;
 }
 .profile-title {
@@ -181,14 +182,14 @@
 .avatar-choice .ikonli-font-icon {
     -fx-icon-size: 22px;
 }
-.account-navigation .profile-value {
+.account-navigation .profile-value, .avatar-navigation .profile-value, .settings-navigation .profile-value {
     -fx-padding: 0 0 10 10;
     -fx-text-fill: #40352b;
 }
-.account-navigation .profile-action, .account-back {
+.account-navigation .profile-action, .avatar-navigation .profile-action, .settings-navigation .profile-action, .account-back {
     -fx-graphic-text-gap: 10;
 }
-.account-navigation .ikonli-font-icon, .account-back .ikonli-font-icon {
+.account-navigation .ikonli-font-icon, .avatar-navigation .ikonli-font-icon, .settings-navigation .ikonli-font-icon, .account-back .ikonli-font-icon {
     -fx-icon-color: #40352b;
     -fx-icon-size: 18px;
 }
@@ -200,8 +201,107 @@
     -fx-icon-size: 21px;
     -fx-icon-color: #40352b;
 }
-.avatar-preview {
-    -fx-background-radius: 44;
+.avatar-card {
+    -fx-padding: 22 26;
+    -fx-background-color: #40352b;
+    -fx-background-radius: 16;
+}
+.avatar-card .avatar-preview {
+    -fx-background-radius: 50;
+    -fx-background-color: #64503c;
+}
+.avatar-card .avatar-eyebrow {
+    -fx-text-fill: #ffca66;
+    -fx-font-size: 11;
+    -fx-font-weight: bold;
+}
+.avatar-card .avatar-name {
+    -fx-text-fill: #fff7eb;
+    -fx-font-weight: bold;
+    -fx-font-size: 23;
+}
+.avatar-card .avatar-caption {
+    -fx-text-fill: #e8d5b7;
+    -fx-font-size: 14;
+}
+.avatar-view .avatar-description, .avatar-view .avatar-scope, .avatar-view .avatar-empty {
+    -fx-text-fill: #68523c;
+    -fx-font-size: 14;
+}
+.avatar-choice, .avatar-empty {
+    -fx-pref-height: 98;
+    -fx-background-color: #fff7eb;
+    -fx-border-color: #cfb796;
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
+    -fx-padding: 8 2;
+    -fx-graphic-text-gap: 10;
+}
+.avatar-empty {
+    -fx-border-style: dashed;
+}
+.avatar-choice:selected {
+    -fx-border-color: #a75b08;
+    -fx-border-width: 2;
+}
+.avatar-choice .ikonli-font-icon {
+    -fx-icon-size: 28px;
+    -fx-icon-color: #40352b;
+}
+.avatar-footer, .settings-footer {
+    -fx-padding: 16 24;
+    -fx-border-color: #cfb796 transparent transparent transparent;
+    -fx-background-color: #fff7eb;
+}
+.avatar-save, .settings-save {
+    -fx-padding: 11 22;
+}
+.avatar-view .account-notice {
+    -fx-text-fill: #fff7eb;
+}
+.settings-view .settings-help, .settings-view .settings-status {
+    -fx-text-fill: #68523c;
+    -fx-font-size: 14;
+}
+.settings-view .shortcut-keys {
+    -fx-background-color: #40352b;
+    -fx-background-radius: 6;
+    -fx-text-fill: #ffda90;
+    -fx-padding: 5 10;
+    -fx-font-weight: bold;
+}
+.settings-row {
+    -fx-padding: 20;
+    -fx-min-height: 94;
+}
+.settings-row:hover {
+    -fx-border-color: #ad906c;
+}
+.settings-switch {
+    -fx-label-padding: 0;
+}
+.settings-switch > .box {
+    -fx-background-color: #887967;
+    -fx-background-insets: 0;
+    -fx-background-radius: 15;
+    -fx-padding: 4 24 4 4;
+}
+.settings-switch:selected > .box {
+    -fx-background-color: -hex-accent-primary;
+}
+.settings-switch > .box > .mark {
+    -fx-shape: null;
+    -fx-background-color: #fff7eb;
+    -fx-background-radius: 10;
+    -fx-background-insets: 0;
+    -fx-padding: 9;
+}
+.settings-switch:selected > .box > .mark {
+    -fx-background-color: #40352b;
+    -fx-translate-x: 20;
+}
+.settings-switch:focused > .box {
+    -fx-effect: dropshadow(gaussian, #9e6e32, 6, 0.3, 0, 0);
 }
 .avatar-preview .ikonli-font-icon {
     -fx-icon-size: 42px;

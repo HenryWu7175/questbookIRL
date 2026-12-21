@@ -88,6 +88,36 @@ Open **Account ? Sign in ? Continue in browser**. Choose **Register** for a new 
 4. Make a different edit in the second session and try saving. Expect a conflict. Close the draft, refresh and reopen the page to see the first edit. Verify that the guest book on each device is unchanged.
 - Older development builds may have left unused credentials at `~/.irlquestbook/<project-id>.dpapi` or in the macOS Keychain item `irlquestbook.<project-id>`. This version ignores them. Remove those specific entries if previously used.
 
+### Test page permissions
+
+Start Docker Desktop and run `.\mvnw.cmd -pl backend -am -Pintegration verify` from the repository root. The tests use disposable PostgreSQL databases and test accounts. They cover existing private pages, each role, stale saves, revocation, personal preferences and competing ownership transfers.
+
+For a manual check, use a backend with migration V7 and two test accounts.
+
+1. Upload a page as the owner. Choose **Share**, invite the second email twice as Viewer and refresh **Account → Cloud pages** on the second device. Expect one invitation. Decline it, resend it and accept. Verify that the page opens read-only.
+2. Change the role to Editor and click **Apply**. Reopen the page as the member and edit a quest. Remove the member before saving. The save should fail and the page should disappear on refresh.
+3. Create an Editor link. Open it in a signed-out browser for the read-only quest list. Use **Open link** in the signed-in desktop app to edit. Replace the link and confirm that the first URL fails on reload and save. Revoke the replacement and reload it too.
+
+For API checks, get the page ID and revision from `GET /api/v1/me/pages`. The following routes are relative to `/api/v1/me/pages/{pageId}` and require the acting account's bearer session. Keep sessions and link tokens private.
+
+| Request | Body or behavior |
+|---|---|
+| `GET /members` | Owner reads the roster and roles. |
+| `GET /sharing` | Owner sees the revision, roster, pending invitations and active link metadata. |
+| `POST /invitations` | Owner invites with `{"email":"reader@example.org","role":"VIEWER"}`. A page can have up to 100 pending invitations. |
+| `DELETE /invitations/{inviteId}` | Cancel a pending invitation. |
+| `PUT /members/{accountId}` | Owner changes an existing member's role with `{"expectedRevision":2,"role":"VIEWER"}`. Other choices are `COMMENTER` and `EDITOR`. |
+| `PUT /link` | Issue or replace the link with `{"role":"VIEWER","days":7}`. The API accepts 1–30 days. |
+| `DELETE /link` | Revoke the current link. |
+| `PUT /sidebar` | Any member saves personal preferences with `{"pinned":true,"position":0}`. Pinned entries sort first, then lower positions. |
+| `DELETE /members/{accountId}?revision=2` | Owner revokes access or a member leaves. The owner must transfer ownership before leaving. |
+| `PUT /owner` | Owner transfers to an existing member with `{"expectedRevision":2,"accountId":"<member UUID>"}`. The former owner becomes an editor. |
+| `DELETE ?revision=3` | Owner permanently deletes the page for everyone. |
+
+Replace sample revisions with the current value. Refresh **Account → Cloud pages** on the second device after each change. Pinning leaves the shared revision unchanged. Membership changes advance it. A stale revision or duplicate source ID in a recipient's library returns 409. A read-only save returns 403. After removal, reading the page or retrying an earlier edit returns 404. Revocation cannot erase a copy already downloaded to a device.
+
+Recipients use `GET /api/v1/me/invitations`, `POST /api/v1/me/invitations/{inviteId}/accept` and `DELETE /api/v1/me/invitations/{inviteId}` to list, accept or decline. Link URLs use `/share.html#<token>`. The client sends the token in `X-Page-Link` on `POST /api/v1/shared` and on authenticated page updates. A link never grants permission to manage access.
+
 ## Test the staging image locally
 
 Start Docker Desktop in Linux container mode. From the repository root in PowerShell, run these commands with Git for Windows and Python 3 installed. The checks use an isolated Docker network and a temporary PostgreSQL database. No host ports, local saves or cloud credentials are needed.

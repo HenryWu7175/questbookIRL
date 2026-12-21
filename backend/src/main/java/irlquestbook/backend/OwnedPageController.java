@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import irlquestbook.shared.CloudPage;
 import irlquestbook.shared.CloudPage.*;
 import irlquestbook.shared.Limits;
+import irlquestbook.shared.PageAccess.Role;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -22,16 +23,17 @@ import org.springframework.web.bind.annotation.*;
 import java.io.*;
 import java.util.*;
 
-/**
- * Private, versioned cloud pages. The caller's verified session supplies the owner for every query.
- */
+/** Versioned cloud pages scoped to the caller's library and server-side permissions. */
 @RestController
 @RequestMapping("/api/v1/me/pages")
 class OwnedPageController {
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
-    OwnedPageController(JdbcTemplate db, ObjectMapper json) {
+    private final PagePermissions permissions;
+
+    OwnedPageController(JdbcTemplate db, ObjectMapper json, PagePermissions permissions) {
+        this.permissions = permissions;
         this.db = db;
         this.json = json;
     }
@@ -40,15 +42,19 @@ class OwnedPageController {
     List<Summary> list(@AuthenticationPrincipal OAuth2AuthenticatedPrincipal user) {
         return db.query(
                 """
-                SELECT page_id,graph->>'name',revision,jsonb_array_length(graph->'quests')
-                FROM owned_pages WHERE owner_id=? ORDER BY updated_at DESC,page_id
-                """,
+SELECT page_id,graph->>'name',revision,jsonb_array_length(graph->'quests'),role,pinned,position
+FROM owned_pages JOIN page_access USING(owner_id,page_id) WHERE account_id=?
+ORDER BY pinned DESC,position,updated_at DESC,page_id
+""",
                 (row, n) ->
                         new Summary(
                                 row.getObject(1, UUID.class),
                                 row.getString(2),
                                 row.getLong(3),
-                                row.getInt(4)),
+                                row.getInt(4),
+                                Role.valueOf(row.getString(5)),
+                                row.getBoolean(6),
+                                row.getInt(7)),
                 UUID.fromString(user.getName()));
     }
 
@@ -59,11 +65,12 @@ class OwnedPageController {
         return find(UUID.fromString(user.getName()), id).orElseThrow(ApiErrors::missing);
     }
 
-    private Optional<Snapshot> find(UUID owner, UUID id) {
+    private Optional<Snapshot> find(UUID actor, UUID id) {
         return db
                 .query(
                         """
-SELECT revision,entity_revisions,graph FROM owned_pages WHERE owner_id=? AND page_id=?
+SELECT revision,entity_revisions,graph,role FROM owned_pages JOIN page_access USING(owner_id,page_id)
+WHERE account_id=? AND page_id=?
 """,
                         (row, n) -> {
                             try {
@@ -72,15 +79,47 @@ SELECT revision,entity_revisions,graph FROM owned_pages WHERE owner_id=? AND pag
                                         json.readValue(
                                                 row.getString(2),
                                                 new TypeReference<Map<UUID, Long>>() {}),
-                                        json.readValue(row.getString(3), CloudPage.class));
+                                        json.readValue(row.getString(3), CloudPage.class),
+                                        Role.valueOf(row.getString(4)));
                             } catch (JsonProcessingException corrupt) {
                                 throw new IllegalStateException("Unreadable cloud page", corrupt);
                             }
                         },
-                        owner,
+                        actor,
                         id)
                 .stream()
                 .findFirst();
+    }
+
+    /** Link users never receive account IDs. Preserve member assignments across linked edits. */
+    private CloudPage assignments(CloudPage page, Map<UUID, UUID> assigned) {
+        return new CloudPage(
+                page.id(),
+                page.name(),
+                page.quests().stream()
+                        .map(
+                                q ->
+                                        new Node(
+                                                q.id(),
+                                                q.name(),
+                                                q.description(),
+                                                q.x(),
+                                                q.y(),
+                                                q.manual(),
+                                                q.prerequisites(),
+                                                q.tasks(),
+                                                q.rewards(),
+                                                assigned.get(q.id())))
+                        .toList());
+    }
+
+    Snapshot linked(PagePermissions.LinkAccess link, boolean authenticated) {
+        var saved = find(link.owner(), link.id()).orElseThrow(ApiErrors::missing);
+        return new Snapshot(
+                saved.revision(),
+                saved.entityRevisions(),
+                assignments(saved.page(), Map.of()),
+                authenticated ? link.role() : Role.VIEWER);
     }
 
     /** Bound chunked and fixed-size uploads alike, before materializing the graph. */
@@ -112,32 +151,60 @@ SELECT revision,entity_revisions,graph FROM owned_pages WHERE owner_id=? AND pag
                 || write.expectedRevision() == null
                 || write.expectedRevision() < 0)
             throw invalid("Supply a matching page ID and expected revision.");
-        UUID owner = UUID.fromString(user.getName());
-        Map<UUID, Object> entities = CloudGraph.index(write.page(), owner);
-        // Serialize creates as well as updates, so simultaneous uploads cannot race the page cap.
-        if (db.queryForList("SELECT id FROM accounts WHERE id=? FOR UPDATE", UUID.class, owner)
-                .isEmpty()) throw missing();
-        Snapshot prior = find(owner, id).orElse(null);
+        UUID actor = UUID.fromString(user.getName());
+        String token = request.getHeader("X-Page-Link");
+        if (token != null) {
+            var link = permissions.link(token);
+            if (!id.equals(link.id())) throw missing();
+            if (!link.role().canEdit() || write.expectedRevision() == 0)
+                throw PagePermissions.forbidden();
+            var prior = find(link.owner(), id).orElseThrow(ApiErrors::missing);
+            var editors = permissions.editors(link.owner(), id);
+            CloudGraph.index(write.page(), Set.of());
+            Map<UUID, UUID> assigned = new HashMap<>();
+            for (var q : prior.page().quests())
+                if (q.assignedTo() != null) assigned.put(q.id(), q.assignedTo());
+            var update = new Write(write.expectedRevision(), assignments(write.page(), assigned));
+            persist(id, link.owner(), link.role(), editors, update, prior);
+            return linked(link, true);
+        }
+        var access = permissions.lock(actor, id).orElse(null);
+        if (write.expectedRevision() == 0 && access == null) {
+            // Only new uploads need an account lock. A concurrent grant may have populated
+            // the library while this request waited, so resolve access again before inserting.
+            permissions.lockAccount(actor);
+            access = permissions.lock(actor, id).orElse(null);
+        }
+        if (access == null && write.expectedRevision() != 0) throw missing();
+        if (access != null
+                && (!access.role().canEdit()
+                        || (write.expectedRevision() == 0 && access.role() != Role.OWNER)))
+            throw PagePermissions.forbidden();
+        UUID owner = access == null ? actor : access.owner();
+        Set<UUID> editors = access == null ? Set.of(actor) : permissions.editors(owner, id);
+        Snapshot prior = access == null ? null : find(actor, id).orElseThrow(ApiErrors::missing);
+        return persist(
+                id, owner, access == null ? Role.OWNER : access.role(), editors, write, prior);
+    }
+
+    private Snapshot persist(
+            UUID id, UUID owner, Role role, Set<UUID> editors, Write write, Snapshot prior)
+            throws IOException {
+        Map<UUID, Object> entities = CloudGraph.index(write.page(), editors);
         long actual = prior == null ? 0 : prior.revision();
         if (prior != null
                 && prior.page().equals(write.page())
                 && (write.expectedRevision() == actual || write.expectedRevision() == actual - 1))
             return prior;
         PageValidation.revision(write.expectedRevision(), actual);
-        if (prior == null
-                && db.queryForObject(
-                                "SELECT count(*) FROM owned_pages WHERE owner_id=?",
-                                Integer.class,
-                                owner)
-                        >= Limits.MAX_PAGES)
-            throw invalid("This account has reached its cloud page limit.");
-        var versions = CloudGraph.versions(owner, prior, entities, actual + 1);
+        if (prior == null) permissions.checkCapacity(owner);
+        var versions = CloudGraph.versions(editors, prior, entities, actual + 1);
         String graph = json.writeValueAsString(write.page()),
                 revisions = json.writeValueAsString(versions);
         if (prior == null) {
             db.update(
                     "INSERT INTO owned_pages(owner_id,page_id,revision,graph,entity_revisions)"
-                        + " VALUES(?,?,1,?::jsonb,?::jsonb)",
+                            + " VALUES(?,?,1,?::jsonb,?::jsonb)",
                     owner,
                     id,
                     graph,
@@ -153,6 +220,6 @@ WHERE owner_id=? AND page_id=? AND revision=?
                         id,
                         actual)
                 != 1) throw stale();
-        return new Snapshot(actual + 1, versions, write.page());
+        return new Snapshot(actual + 1, versions, write.page(), role);
     }
 }

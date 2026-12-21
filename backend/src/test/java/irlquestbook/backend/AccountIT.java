@@ -9,6 +9,8 @@ import com.nimbusds.jwt.*;
 
 import irlquestbook.shared.CloudPage;
 import irlquestbook.shared.CloudPage.*;
+import irlquestbook.shared.PageAccess.Role;
+import irlquestbook.shared.Sharing.*;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +26,7 @@ import org.testcontainers.junit.jupiter.*;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.*;
 
 /** Run the HTTP security chain with ephemeral signing keys and a private PostgreSQL instance. */
 @Testcontainers
@@ -366,5 +369,372 @@ class AccountIT {
                                 String.class)
                         .getStatusCode());
         assertEquals(updated, pages(first, route, null, Snapshot.class).getBody());
+    }
+
+    private String signedIn(String name) throws Exception {
+        return enroll(token(name, name + "@example.org", "test-project", true, 300));
+    }
+
+    private UUID accountId(String session) {
+        return UUID.fromString((String) me(session).getBody().get("id"));
+    }
+
+    private int request(String session, HttpMethod method, String path, Object body) {
+        var headers = new HttpHeaders();
+        if (session != null) headers.setBearerAuth(session);
+        return http.exchange(
+                        "/api/v1/me/pages" + path,
+                        method,
+                        new HttpEntity<>(body, headers),
+                        String.class)
+                .getStatusCode()
+                .value();
+    }
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    private <T> ResponseEntity<T> sharing(
+            String session,
+            HttpMethod method,
+            String path,
+            Object body,
+            String link,
+            Class<T> type) {
+        HttpHeaders headers = new HttpHeaders();
+        if (session != null) headers.setBearerAuth(session);
+        if (link != null) headers.set("X-Page-Link", link);
+        return http.exchange("/api/v1/" + path, method, new HttpEntity<>(body, headers), type);
+    }
+
+    private Invitation invite(String owner, String recipient, String path, Role role) {
+        String address = (String) me(recipient).getBody().get("email");
+        assertEquals(
+                200,
+                request(owner, HttpMethod.POST, path + "/invitations", new Invite(address, role)));
+        return sharing(recipient, HttpMethod.GET, "me/invitations", null, null, Invitation[].class)
+                .getBody()[0];
+    }
+
+    private int accept(String recipient, Invitation invitation) {
+        return sharing(
+                        recipient,
+                        HttpMethod.POST,
+                        "me/invitations/" + invitation.id() + "/accept",
+                        null,
+                        null,
+                        String.class)
+                .getStatusCode()
+                .value();
+    }
+
+    @Test
+    void sharingRequiresConsentAndChecksEveryLinkRequest() throws Exception {
+        assertEquals(200, http.getForEntity("/share.html", String.class).getStatusCode().value());
+        assertEquals(200, http.getForEntity("/share.js", String.class).getStatusCode().value());
+        String owner = signedIn("sharing-owner"),
+                member = signedIn("sharing-member"),
+                outsider = signedIn("sharing-other");
+        UUID id = UUID.randomUUID();
+        String page = "/" + id, path = "me/pages" + page;
+        var doc = new CloudPage(id, "Original", List.of());
+        assertEquals(200, request(owner, HttpMethod.PUT, page, new Write(0L, doc)));
+        var invitation = invite(owner, member, page, Role.EDITOR);
+        assertEquals(invitation, invite(owner, member, page, Role.EDITOR));
+        assertEquals(
+                1,
+                sharing(owner, HttpMethod.GET, path + "/sharing", null, null, Access.class)
+                        .getBody()
+                        .pending()
+                        .size());
+        assertEquals(404, request(member, HttpMethod.GET, page, null));
+        assertEquals(404, accept(outsider, invitation));
+        assertEquals(
+                200,
+                sharing(
+                                member,
+                                HttpMethod.DELETE,
+                                "me/invitations/" + invitation.id(),
+                                null,
+                                null,
+                                String.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(404, accept(member, invitation));
+        var replaced = invite(owner, member, page, Role.VIEWER);
+        var latest = invite(owner, member, page, Role.EDITOR);
+        assertEquals(404, accept(member, replaced));
+        assertEquals(200, accept(member, latest));
+        assertEquals(404, accept(member, latest));
+        var options = new LinkRequest(Role.EDITOR, 7);
+        assertEquals(403, request(member, HttpMethod.PUT, page + "/link", options));
+        assertEquals(
+                403,
+                request(
+                        member,
+                        HttpMethod.POST,
+                        page + "/invitations",
+                        new Invite("x@example.org", Role.EDITOR)));
+        assertEquals(
+                400,
+                request(owner, HttpMethod.PUT, page + "/link", new LinkRequest(Role.OWNER, 7)));
+        String token =
+                sharing(owner, HttpMethod.PUT, path + "/link", options, null, Secret.class)
+                        .getBody()
+                        .token();
+        assertEquals(
+                Authenticator.digest(token),
+                jdbc.queryForObject(
+                        "SELECT digest FROM page_links WHERE page_id=?", String.class, id));
+        assertEquals(
+                Role.VIEWER,
+                sharing(null, HttpMethod.POST, "shared", null, token, Snapshot.class)
+                        .getBody()
+                        .role());
+        assertEquals(
+                Role.EDITOR,
+                sharing(outsider, HttpMethod.POST, "shared", null, token, Snapshot.class)
+                        .getBody()
+                        .role());
+        var edit = new Write(2L, new CloudPage(id, "Edited", List.of()));
+        assertEquals(
+                401,
+                sharing(null, HttpMethod.PUT, path, edit, token, String.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                200,
+                sharing(outsider, HttpMethod.PUT, path, edit, token, String.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(404, request(outsider, HttpMethod.GET, page, null));
+        String next =
+                sharing(
+                                owner,
+                                HttpMethod.PUT,
+                                path + "/link",
+                                new LinkRequest(Role.COMMENTER, 1),
+                                null,
+                                Secret.class)
+                        .getBody()
+                        .token();
+        assertEquals(
+                404,
+                sharing(outsider, HttpMethod.PUT, path, edit, token, String.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                403,
+                sharing(outsider, HttpMethod.PUT, path, edit, next, String.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(200, request(owner, HttpMethod.DELETE, page + "/link", null));
+        assertEquals(
+                404,
+                sharing(null, HttpMethod.POST, "shared", null, next, String.class)
+                        .getStatusCode()
+                        .value());
+        String last =
+                sharing(owner, HttpMethod.PUT, path + "/link", options, null, Secret.class)
+                        .getBody()
+                        .token();
+        jdbc.update("UPDATE page_links SET expires_at=now() WHERE page_id=?", id);
+        assertEquals(
+                404,
+                sharing(null, HttpMethod.POST, "shared", null, last, String.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                404,
+                sharing(outsider, HttpMethod.PUT, path, edit, last, String.class)
+                        .getStatusCode()
+                        .value());
+        var assigned =
+                new Node(
+                        UUID.randomUUID(),
+                        "Prepare",
+                        "",
+                        1.0,
+                        2.0,
+                        false,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        accountId(member));
+        assertEquals(
+                200,
+                request(
+                        owner,
+                        HttpMethod.PUT,
+                        page,
+                        new Write(3L, new CloudPage(id, "Assigned", List.of(assigned)))));
+        String active =
+                sharing(owner, HttpMethod.PUT, path + "/link", options, null, Secret.class)
+                        .getBody()
+                        .token();
+        var preview =
+                sharing(null, HttpMethod.POST, "shared", null, active, Snapshot.class).getBody();
+        assertNull(preview.page().quests().getFirst().assignedTo());
+        var change = new Write(4L, new CloudPage(id, "Retitled", preview.page().quests()));
+        assertEquals(
+                200,
+                sharing(outsider, HttpMethod.PUT, path, change, active, String.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                assigned,
+                pages(owner, page, null, Snapshot.class).getBody().page().quests().getFirst());
+        var pending = invite(owner, outsider, page, Role.VIEWER);
+        assertEquals(
+                200,
+                request(
+                        owner,
+                        HttpMethod.PUT,
+                        page + "/owner",
+                        new Transfer(5L, accountId(member))));
+        assertEquals(404, accept(outsider, pending));
+        assertEquals(
+                404,
+                sharing(null, HttpMethod.POST, "shared", null, active, String.class)
+                        .getStatusCode()
+                        .value());
+    }
+
+    @Test
+    void libraryRolesRevocationAndPrivatePreferences() throws Exception {
+        String owner = signedIn("library-owner"),
+                member = signedIn("library-member"),
+                stranger = signedIn("library-stranger");
+        UUID id = UUID.randomUUID(), user = accountId(member);
+        String page = "/" + id, roster = page + "/members", grant = roster + "/" + user;
+        CloudPage doc = new CloudPage(id, "Book", List.of());
+        var create = new Write(0L, doc);
+        assertEquals(200, request(owner, HttpMethod.PUT, page, create));
+        assertEquals(401, request(null, HttpMethod.GET, roster, null));
+        assertEquals(404, request(stranger, HttpMethod.PUT, grant, new Grant(1L, Role.EDITOR)));
+        assertEquals(
+                404, request(stranger, HttpMethod.PUT, page + "/sidebar", new Sidebar(true, 1)));
+        assertEquals(400, request(owner, HttpMethod.PUT, grant, new Grant(1L, Role.OWNER)));
+        assertEquals(
+                403,
+                request(
+                        owner,
+                        HttpMethod.DELETE,
+                        roster + "/" + accountId(owner) + "?revision=1",
+                        null));
+        assertEquals(404, request(owner, HttpMethod.PUT, grant, new Grant(1L, Role.VIEWER)));
+        assertEquals(200, accept(member, invite(owner, member, page, Role.VIEWER)));
+        assertEquals(409, request(owner, HttpMethod.PUT, grant, new Grant(1L, Role.EDITOR)));
+        assertEquals(200, request(member, HttpMethod.PUT, page + "/sidebar", new Sidebar(true, 9)));
+        var summary = pages(member, "", null, Summary[].class).getBody()[0];
+        assertEquals(Role.VIEWER, summary.role());
+        assertTrue(summary.pinned());
+        assertEquals(9, summary.position());
+        assertFalse(pages(owner, "", null, Summary[].class).getBody()[0].pinned());
+        for (Role role : List.of(Role.VIEWER, Role.COMMENTER, Role.EDITOR)) {
+            long revision = 2L + List.of(Role.VIEWER, Role.COMMENTER, Role.EDITOR).indexOf(role);
+            if (role != Role.VIEWER)
+                assertEquals(
+                        200, request(owner, HttpMethod.PUT, grant, new Grant(revision - 1, role)));
+            Snapshot current = pages(member, page, null, Snapshot.class).getBody();
+            assertEquals(role, current.role());
+            assertEquals(revision, current.revision());
+            assertEquals(403, request(member, HttpMethod.GET, roster, null));
+            assertEquals(
+                    403, request(member, HttpMethod.PUT, grant, new Grant(revision, Role.EDITOR)));
+            assertEquals(
+                    403,
+                    request(member, HttpMethod.PUT, page + "/owner", new Transfer(revision, user)));
+            assertEquals(
+                    403, request(member, HttpMethod.DELETE, page + "?revision=" + revision, null));
+            assertEquals(403, request(member, HttpMethod.PUT, page, create));
+            if (!role.canEdit())
+                assertEquals(403, request(member, HttpMethod.PUT, page, new Write(revision, doc)));
+        }
+        var assigned =
+                new Node(
+                        UUID.randomUUID(),
+                        "Prepare",
+                        "",
+                        1.0,
+                        2.0,
+                        false,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        user);
+        var update = new Write(4L, new CloudPage(id, "Shared", List.of(assigned)));
+        assertEquals(200, request(member, HttpMethod.PUT, page, update));
+        assertEquals(200, request(member, HttpMethod.PUT, page, update));
+        assertEquals(409, request(owner, HttpMethod.PUT, page, new Write(4L, doc)));
+        assertEquals(200, request(owner, HttpMethod.PUT, grant, new Grant(5L, Role.COMMENTER)));
+        assertEquals(403, request(member, HttpMethod.PUT, page, update));
+        assertNull(
+                pages(owner, page, null, Snapshot.class)
+                        .getBody()
+                        .page()
+                        .quests()
+                        .getFirst()
+                        .assignedTo());
+        assertEquals(200, request(owner, HttpMethod.DELETE, grant + "?revision=6", null));
+        assertEquals(404, request(member, HttpMethod.PUT, page, update));
+        assertEquals(404, request(member, HttpMethod.GET, page, null));
+        assertEquals(404, request(member, HttpMethod.PUT, page + "/sidebar", new Sidebar(true, 2)));
+        assertEquals(0, pages(member, "", null, Summary[].class).getBody().length);
+        assertEquals(409, request(owner, HttpMethod.PUT, grant, new Grant(1L, Role.VIEWER)));
+        assertEquals(200, accept(member, invite(owner, member, page, Role.VIEWER)));
+        assertFalse(pages(member, "", null, Summary[].class).getBody()[0].pinned());
+        assertEquals(200, request(member, HttpMethod.DELETE, grant + "?revision=8", null));
+        assertEquals(404, request(member, HttpMethod.GET, page, null));
+    }
+
+    @Test
+    void onlyOneConcurrentTransferWinsAndPrivateCopiesStaySeparate() throws Exception {
+        String owner = signedIn("transfer-owner"),
+                one = signedIn("transfer-one"),
+                two = signedIn("transfer-two"),
+                independent = signedIn("transfer-independent");
+        UUID id = UUID.randomUUID(), first = accountId(one), second = accountId(two);
+        String path = "/" + id, members = path + "/members", transfer = path + "/owner";
+        var create = new Write(0L, new CloudPage(id, "Private", List.of()));
+        assertEquals(200, request(owner, HttpMethod.PUT, path, create));
+        assertEquals(200, request(independent, HttpMethod.PUT, path, create));
+        assertEquals(409, accept(independent, invite(owner, independent, path, Role.VIEWER)));
+        assertEquals(404, request(owner, HttpMethod.PUT, transfer, new Transfer(1L, first)));
+        assertEquals(200, accept(one, invite(owner, one, path, Role.EDITOR)));
+        assertEquals(200, accept(two, invite(owner, two, path, Role.VIEWER)));
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a =
+                    pool.submit(
+                            () ->
+                                    request(
+                                            owner,
+                                            HttpMethod.PUT,
+                                            transfer,
+                                            new Transfer(3L, first)));
+            var b =
+                    pool.submit(
+                            () ->
+                                    request(
+                                            owner,
+                                            HttpMethod.PUT,
+                                            transfer,
+                                            new Transfer(3L, second)));
+            var results = List.of(a.get(20, TimeUnit.SECONDS), b.get(20, TimeUnit.SECONDS));
+            assertEquals(1, Collections.frequency(results, 200));
+            assertTrue(
+                    results.stream()
+                            .allMatch(status -> Set.of(200, 403, 404, 409).contains(status)));
+        }
+        assertEquals(Role.EDITOR, pages(owner, path, null, Snapshot.class).getBody().role());
+        assertEquals(403, request(owner, HttpMethod.PUT, transfer, new Transfer(3L, first)));
+        String winner =
+                pages(one, path, null, Snapshot.class).getBody().role() == Role.OWNER ? one : two;
+        var roster = pages(winner, members, null, Member[].class).getBody();
+        assertEquals(3, roster.length);
+        assertEquals(1, Arrays.stream(roster).filter(m -> m.role() == Role.OWNER).count());
+        assertEquals(200, request(winner, HttpMethod.DELETE, path + "?revision=4", null));
+        for (var user : List.of(owner, one, two))
+            assertEquals(404, request(user, HttpMethod.GET, path, null));
+        assertEquals(Role.OWNER, pages(independent, path, null, Snapshot.class).getBody().role());
     }
 }

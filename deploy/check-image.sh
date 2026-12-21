@@ -43,6 +43,26 @@ SELECT revision FROM pages LIMIT 0;
 INSERT INTO owned_pages(owner_id,page_id,revision,graph,entity_revisions)
 SELECT id,id,1,jsonb_build_object('id',id,'name','fixture','quests','[]'::jsonb),'{}' FROM accounts;
 UPDATE owned_pages SET revision = revision + 1;
+BEGIN;
+INSERT INTO page_links(owner_id,page_id,digest,role,expires_at)
+SELECT owner_id,page_id,'fixture','VIEWER',now()+interval '1 day' FROM owned_pages;
+INSERT INTO page_invites(id,owner_id,page_id,email,role)
+SELECT gen_random_uuid(),owner_id,page_id,'test@example.org','EDITOR' FROM owned_pages;
+DELETE FROM page_links;
+DELETE FROM page_invites;
+INSERT INTO accounts(id,issuer,subject) VALUES(gen_random_uuid(),'fixture','editor');
+INSERT INTO page_library(account_id,owner_id,page_id,member_role)
+SELECT a.id,p.owner_id,p.page_id,'EDITOR' FROM accounts a CROSS JOIN owned_pages p WHERE a.subject='editor';
+UPDATE owned_pages SET owner_id=(SELECT id FROM accounts WHERE subject='editor');
+UPDATE page_library SET member_role='VIEWER' WHERE account_id<>owner_id;
+DELETE FROM page_library WHERE account_id<>owner_id;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM page_access WHERE role='OWNER')<>1 OR
+     (SELECT revision FROM owned_pages)<>4 THEN RAISE EXCEPTION 'Page permission check failed'; END IF;
+END $$;
+DELETE FROM owned_pages;
+ROLLBACK;
 SQL
 for denied in 'CREATE TABLE unwanted(id integer)' 'DELETE FROM pages' 'SELECT * FROM quests' 'DROP TABLE accounts'; do
   if sql questbook -c "SET ROLE questbook_runtime; $denied" >/dev/null 2>&1; then

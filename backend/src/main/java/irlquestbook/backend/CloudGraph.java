@@ -28,7 +28,7 @@ final class CloudGraph {
         require(id != null && entities.putIfAbsent(id, entity) == null);
     }
 
-    static Map<UUID, Object> index(CloudPage page, UUID owner) {
+    static Map<UUID, Object> index(CloudPage page, Set<UUID> editors) {
         require(page != null);
         PageValidation.name(page.name());
         check(page.quests(), Limits.MAX_QUESTS);
@@ -42,7 +42,9 @@ final class CloudGraph {
             PageValidation.text(q.description(), Limits.MAX_DESCRIPTION);
             PageValidation.coordinate(q.x());
             PageValidation.coordinate(q.y());
-            require(q.manual() != null && (q.assignedTo() == null || owner.equals(q.assignedTo())));
+            require(
+                    q.manual() != null
+                            && (q.assignedTo() == null || editors.contains(q.assignedTo())));
             check(q.prerequisites(), Limits.MAX_PREREQUISITES);
             check(q.tasks(), Limits.MAX_SUBTASKS);
             check(q.rewards(), Limits.MAX_REWARDS);
@@ -83,8 +85,8 @@ final class CloudGraph {
 
     /** Record the page revision at which each entity last changed. */
     static Map<UUID, Long> versions(
-            UUID owner, Snapshot old, Map<UUID, Object> next, long revision) {
-        Map<UUID, Object> before = old == null ? Map.of() : index(old.page(), owner);
+            Set<UUID> editors, Snapshot old, Map<UUID, Object> next, long revision) {
+        Map<UUID, Object> before = old == null ? Map.of() : index(old.page(), editors);
         Map<UUID, Long> result = new HashMap<>();
         next.forEach(
                 (id, value) ->

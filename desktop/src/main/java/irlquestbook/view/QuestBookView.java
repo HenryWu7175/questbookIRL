@@ -26,6 +26,7 @@ public final class QuestBookView extends BorderPane {
     private SidebarView sidebar;
     private PageView.Copy clipboard;
     private final QuestBook book;
+    private final DesktopSettings settings;
     private final BiConsumer<Page, Quest> open;
 
     public QuestBookView(QuestBook book, Consumer<String> openLink, BiConsumer<Page, Quest> open) {
@@ -45,6 +46,18 @@ public final class QuestBookView extends BorderPane {
             AuthService auth,
             AccountService accounts,
             SharingService sharing) {
+        this(book, openLink, open, auth, accounts, sharing, new DesktopSettings());
+    }
+
+    public QuestBookView(
+            QuestBook book,
+            Consumer<String> openLink,
+            BiConsumer<Page, Quest> open,
+            AuthService auth,
+            AccountService accounts,
+            SharingService sharing,
+            DesktopSettings settings) {
+        this.settings = settings;
         this.book = book;
         this.open = open;
         setCenter(canvas);
@@ -99,24 +112,47 @@ public final class QuestBookView extends BorderPane {
                         openLink,
                         destination -> {
                             if (current != null) current.cancelConnection();
-                            if (destination == SidebarView.Destination.AVATAR) {
-                                setCenter(
+                            VBox sections;
+                            if (destination == SidebarView.Destination.SETTINGS) {
+                                SettingsView preferences =
+                                        new SettingsView(
+                                                settings,
+                                                () ->
+                                                        pages.values()
+                                                                .forEach(
+                                                                        p ->
+                                                                                p.applySettings(
+                                                                                        settings
+                                                                                                .enabled())),
+                                                this::returnToQuests);
+                                setCenter(preferences);
+                                sections = preferences.navigation();
+                            } else if (destination == SidebarView.Destination.AVATAR) {
+                                AvatarView avatar =
                                         new AvatarView(
                                                 book.getProfile(),
                                                 auth,
                                                 accounts,
-                                                this::returnToQuests));
+                                                this::returnToQuests);
+                                setCenter(avatar);
+                                sections = avatar.navigation();
                             } else {
                                 AccountView account =
-                                        new AccountView(book, auth, accounts, this::returnToQuests);
+                                        new AccountView(
+                                                book,
+                                                auth,
+                                                accounts,
+                                                this::returnToQuests,
+                                                settings);
                                 setCenter(account);
-                                var sections = account.navigation();
-                                sections.prefWidthProperty().bind(sidebar.prefWidthProperty());
-                                setLeft(sections);
+                                sections = account.navigation();
                             }
+                            sections.prefWidthProperty().bind(sidebar.prefWidthProperty());
+                            setLeft(sections);
                             getCenter().requestFocus();
                         },
-                        sharing);
+                        sharing,
+                        auth);
         sidebar.prefWidthProperty().bind(widthProperty().multiply(0.25));
         setLeft(sidebar);
         addEventFilter(
@@ -216,6 +252,9 @@ public final class QuestBookView extends BorderPane {
                         ? null
                         : pages.computeIfAbsent(
                                 page, p -> new PageView(p, book, q -> open.accept(p, q)));
-        if (current != null) canvas.getChildren().add(0, current);
+        if (current != null) {
+            current.applySettings(settings.enabled());
+            canvas.getChildren().add(0, current);
+        }
     }
 }

@@ -46,6 +46,18 @@ public final class App extends Application {
         StackPane root = new StackPane(), overlay = new StackPane();
         overlay.setPickOnBounds(false);
         AccountService guest = AccountService.local(book);
+        DesktopSettings settings;
+        try {
+            settings =
+                    demo
+                            ? new DesktopSettings()
+                            : new DesktopSettings(file.resolveSibling("settings.properties"));
+        } catch (IOException error) {
+            showError(
+                    "Settings are unavailable. Changes will last for this session only.",
+                    error.toString());
+            settings = new DesktopSettings();
+        }
         if (!demo) cloud = CloudAccount.configured(guest, getHostServices()::showDocument);
         QuestBookView view =
                 new QuestBookView(
@@ -65,7 +77,8 @@ public final class App extends Application {
                         },
                         cloud == null ? AuthService.OFFLINE : cloud,
                         cloud == null ? guest : cloud,
-                        SharingService.LOCAL);
+                        SharingService.LOCAL,
+                        settings);
         view.disableProperty()
                 .bind(javafx.beans.binding.Bindings.isNotEmpty(overlay.getChildren()));
         root.getChildren().addAll(view, overlay);
@@ -126,6 +139,13 @@ public final class App extends Application {
             root.layout();
             if (root.lookup(".avatar-preview") == null || root.lookup(".account-view") != null)
                 throw new IllegalStateException("Guest avatar editor did not render separately");
+            ((Button) root.lookup(".account-exit")).fire();
+            account.getItems().get(2).fire();
+            root.applyCss();
+            root.layout();
+            if (root.lookup(".settings-view") == null
+                    || root.lookup(".settings-navigation") == null)
+                throw new IllegalStateException("Settings did not render");
             System.out.println("IRLQuestBook startup OK");
             stage.close();
         }

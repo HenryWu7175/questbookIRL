@@ -17,6 +17,19 @@ import java.util.concurrent.*;
 
 /** Real loopback handoff with an in-memory API double. No credential can be restored at startup. */
 class CloudAccountTest {
+    @Test
+    void pastedLinksStayBoundToTheConfiguredServer() throws Exception {
+        var client = new IdentityClient("https://quest.example");
+        String token = "a".repeat(43);
+        assertEquals(token, client.linkToken("https://quest.example/share.html#" + token));
+        for (String link :
+                java.util.List.of(
+                        "https://other.example/share.html#" + token,
+                        "https://quest.example/share.html#" + token + "?extra",
+                        "https://quest.example/share.html#short"))
+            assertThrows(IdentityClient.PageUnavailable.class, () -> client.linkToken(link));
+    }
+
     final HttpClient http = HttpClient.newHttpClient();
     final BlockingQueue<Runnable> ui = new LinkedBlockingQueue<>();
     final BlockingQueue<String> browser = new LinkedBlockingQueue<>();
@@ -31,7 +44,11 @@ class CloudAccountTest {
 
                 CloudPage.Snapshot write(CloudPage.Write request) {
                     writes.add(request);
-                    return new CloudPage.Snapshot(1L, Map.of(), request.page());
+                    return new CloudPage.Snapshot(
+                            1L,
+                            Map.of(),
+                            request.page(),
+                            irlquestbook.shared.PageAccess.Role.OWNER);
                 }
 
                 void exchange(String code, String verifier) throws Exception {

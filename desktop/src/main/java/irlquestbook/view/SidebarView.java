@@ -1,6 +1,8 @@
 package irlquestbook.view;
 
 import irlquestbook.model.*;
+import irlquestbook.service.AuthService;
+import irlquestbook.service.CloudAccount;
 import irlquestbook.service.SharingService;
 import irlquestbook.shared.Limits;
 import irlquestbook.shared.PageAccess;
@@ -25,11 +27,13 @@ final class SidebarView extends VBox {
 
     enum Destination {
         ACCOUNT,
-        AVATAR
+        AVATAR,
+        SETTINGS
     }
 
     private final Consumer<Destination> openView;
     private final SharingService sharing;
+    private final AuthService auth;
     private final Consumer<Page> show;
     private final VBox rows = new VBox();
     private final Map<Page, Button> buttons = new HashMap<>();
@@ -39,7 +43,7 @@ final class SidebarView extends VBox {
     private final ScrollPane scroll = new ScrollPane(rows);
 
     SidebarView(QuestBook book, Consumer<Page> show, Consumer<String> openLink) {
-        this(book, show, openLink, edit -> {}, SharingService.LOCAL);
+        this(book, show, openLink, edit -> {}, SharingService.LOCAL, AuthService.OFFLINE);
     }
 
     SidebarView(
@@ -47,7 +51,9 @@ final class SidebarView extends VBox {
             Consumer<Page> show,
             Consumer<String> openLink,
             Consumer<Destination> openView,
-            SharingService sharing) {
+            SharingService sharing,
+            AuthService auth) {
+        this.auth = auth;
         this.openView = openView;
         this.sharing = sharing;
         this.book = book;
@@ -174,7 +180,7 @@ final class SidebarView extends VBox {
         MenuItem avatar = new MenuItem("Avatar");
         avatar.setOnAction(e -> openView.accept(Destination.AVATAR));
         MenuItem settings = new MenuItem("Settings");
-        settings.setDisable(true);
+        settings.setOnAction(e -> openView.accept(Destination.SETTINGS));
         MenuButton account = new MenuButton("", null, profile, avatar, settings, creators);
         var choice = book.getProfile().avatarProperty();
         account.graphicProperty()
@@ -245,9 +251,13 @@ final class SidebarView extends VBox {
         hint.getStyleClass().add("quest-tooltip");
         share.setTooltip(hint);
         share.setOnAction(
-                e ->
+                e -> {
+                    if (auth instanceof CloudAccount account && account.currentUser().isPresent())
+                        ShareDialog.openCloud(getScene().getWindow(), page, account.pages());
+                    else
                         new ShareDialog(getScene().getWindow(), page, sharing.access(page.getId()))
-                                .showAndWait());
+                                .showAndWait();
+                });
         HBox row = new HBox(3, button, name, share, delete);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setMinHeight(40);

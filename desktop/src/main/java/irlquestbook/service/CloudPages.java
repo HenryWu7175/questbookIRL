@@ -4,6 +4,7 @@ import irlquestbook.model.*;
 import irlquestbook.service.BookData.*;
 import irlquestbook.shared.CloudPage;
 import irlquestbook.shared.CloudPage.*;
+import irlquestbook.shared.Sharing.*;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -120,8 +121,83 @@ public final class CloudPages {
         return path;
     }
 
+    public void linked(String url, Write update, Consumer<Snapshot> done, Consumer<String> error) {
+        execute(() -> client.linked(url, update), done, error);
+    }
+
+    public void sharing(UUID id, Consumer<Access> done, Consumer<String> error) {
+        execute(() -> client.sharing(id), done, error);
+    }
+
+    public void generate(
+            UUID id, LinkRequest request, Consumer<String> done, Consumer<String> error) {
+        execute(() -> client.generate(id, request), done, error);
+    }
+
+    public void inbox(Consumer<List<Invitation>> done, Consumer<String> error) {
+        execute(client::inbox, done, error);
+    }
+
+    public void respond(UUID invite, boolean accept, Runnable done, Consumer<String> error) {
+        execute(
+                () -> {
+                    client.respond(invite, accept);
+                    return null;
+                },
+                ignored -> done.run(),
+                error);
+    }
+
+    /** Refresh the roster after mutations so subsequent changes use the latest revision. */
+    private void manage(
+            UUID id,
+            String path,
+            String method,
+            Object input,
+            Consumer<Access> done,
+            Consumer<String> error) {
+        execute(
+                () -> {
+                    client.manage(id, path, method, input);
+                    return client.sharing(id);
+                },
+                done,
+                error);
+    }
+
+    public void invite(UUID id, Invite input, Consumer<Access> done, Consumer<String> error) {
+        manage(id, "invitations", "POST", input, done, error);
+    }
+
+    public void cancel(UUID id, UUID invite, Consumer<Access> done, Consumer<String> error) {
+        manage(id, "invitations/" + invite, "DELETE", null, done, error);
+    }
+
+    public void revoke(UUID id, Consumer<Access> done, Consumer<String> error) {
+        manage(id, "link", "DELETE", null, done, error);
+    }
+
+    public void member(
+            UUID id, UUID member, Grant grant, Consumer<Access> done, Consumer<String> error) {
+        String path = "members/" + member;
+        if (grant.role() == null)
+            manage(id, path + "?revision=" + grant.expectedRevision(), "DELETE", null, done, error);
+        else manage(id, path, "PUT", grant, done, error);
+    }
+
     public void list(Consumer<List<Summary>> done, Consumer<String> error) {
         execute(client::pages, done, error);
+    }
+
+    /** Keep library preferences independent of edits to the shared graph. */
+    public void togglePin(Summary page, Runnable done, Consumer<String> error) {
+        execute(
+                () -> {
+                    client.sidebar(page.id(), new Sidebar(!page.pinned(), page.position()));
+                    return null;
+                },
+                ignored -> done.run(),
+                error);
     }
 
     public void open(UUID id, Consumer<Snapshot> done, Consumer<String> error) {
@@ -174,18 +250,22 @@ public final class CloudPages {
                                         error.accept("Session expired. Sign in again.");
                                     } else if (failure instanceof BackupFailure)
                                         error.accept("Backup failed. The page was not uploaded.");
+                                    else if (failure instanceof IdentityClient.PageUnavailable)
+                                        error.accept(
+                                                "Page unavailable or access changed. Refresh your"
+                                                        + " cloud pages.");
                                     else if (failure instanceof IdentityClient.PageConflict)
                                         error.accept(
                                                 "A different version is already saved. Reopen the"
-                                                    + " cloud page to see the latest changes.");
+                                                        + " cloud page to see the latest changes.");
                                     else if (failure instanceof IdentityClient.InvalidPage)
                                         error.accept(
                                                 "Check page size, names, quest limits and"
-                                                    + " assignments.");
+                                                        + " assignments.");
                                     else
                                         error.accept(
                                                 "Could not confirm the cloud request. Check your"
-                                                    + " connection and retry.");
+                                                        + " connection and retry.");
                                 });
                     }
                 });

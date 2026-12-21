@@ -75,7 +75,7 @@ final class QuestView extends StackPane {
                     tooltip.setText(quest.getName());
                     tooltip.autosize();
                     tooltip.toFront();
-                    tooltip.setVisible(start == null);
+                    tooltip.setVisible(start == null && viewport.showNames());
                 });
         setOnMouseExited(
                 e -> {
@@ -87,7 +87,7 @@ final class QuestView extends StackPane {
                 e -> {
                     Point2D p = viewport.sceneToLocal(e.getSceneX(), e.getSceneY());
                     tooltip.relocate(p.getX() + 15, p.getY() + 5);
-                    tooltip.setVisible(start == null);
+                    tooltip.setVisible(start == null && viewport.showNames());
                 });
     }
 
