@@ -4,6 +4,7 @@ import com.google.gson.*;
 
 import irlquestbook.shared.CloudPage.*;
 import irlquestbook.shared.Profile;
+import irlquestbook.shared.Sharing.*;
 
 import java.io.*;
 import java.net.*;
@@ -40,7 +41,12 @@ class IdentityClient {
     static final class InvalidPage extends IOException {}
 
     private String send(String path, String method, Object body) throws Exception {
+        return send(path, method, body, null);
+    }
+
+    private String send(String path, String method, Object body, String link) throws Exception {
         var request = HttpRequest.newBuilder(api.resolve(path)).timeout(Duration.ofSeconds(20));
+        if (link != null) request.header("X-Page-Link", linkToken(link));
         if (token != null) request.header("Authorization", "Bearer " + token);
         if (body != null) request.header("Content-Type", "application/json");
         var response =
@@ -54,10 +60,58 @@ class IdentityClient {
                                 .build(),
                         HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() == 401) throw new Expired();
+        if ((path.startsWith("me/pages")
+                        || path.startsWith("me/invitations")
+                        || path.equals("shared"))
+                && (response.statusCode() == 403 || response.statusCode() == 404))
+            throw new PageUnavailable();
         if (response.statusCode() == 409) throw new PageConflict();
         if (response.statusCode() == 400 || response.statusCode() == 413) throw new InvalidPage();
         if (response.statusCode() / 100 != 2) throw new IOException("Account request failed");
         return response.body();
+    }
+
+    /** Only send the capability to the configured API, never to a pasted destination. */
+    String linkToken(String url) throws PageUnavailable {
+        String prefix = api.resolve("/share.html#").toString();
+        if (!url.startsWith(prefix) || !url.substring(prefix.length()).matches("[A-Za-z0-9_-]{43}"))
+            throw new PageUnavailable();
+        return url.substring(prefix.length());
+    }
+
+    Snapshot linked(String url, Write update) throws Exception {
+        return gson.fromJson(
+                update == null
+                        ? send("shared", "POST", null, url)
+                        : send("me/pages/" + update.page().id(), "PUT", update, url),
+                Snapshot.class);
+    }
+
+    Access sharing(UUID id) throws Exception {
+        return gson.fromJson(send("me/pages/" + id + "/sharing", "GET", null), Access.class);
+    }
+
+    String generate(UUID id, LinkRequest request) throws Exception {
+        var secret = gson.fromJson(send("me/pages/" + id + "/link", "PUT", request), Secret.class);
+        return api.resolve("/share.html#" + secret.token()).toString();
+    }
+
+    List<Invitation> inbox() throws Exception {
+        return List.of(gson.fromJson(send("me/invitations", "GET", null), Invitation[].class));
+    }
+
+    void respond(UUID id, boolean accept) throws Exception {
+        send("me/invitations/" + id + (accept ? "/accept" : ""), accept ? "POST" : "DELETE", null);
+    }
+
+    void manage(UUID id, String path, String method, Object input) throws Exception {
+        send("me/pages/" + id + "/" + path, method, input);
+    }
+
+    static final class PageUnavailable extends IOException {}
+
+    void sidebar(UUID id, Sidebar sidebar) throws Exception {
+        send("me/pages/" + id + "/sidebar", "PUT", sidebar);
     }
 
     List<Summary> pages() throws Exception {

@@ -13,9 +13,11 @@ import javafx.stage.*;
 
 import java.util.*;
 
-/** A private draft has its own graph, camera and tools. Only Save writes the expected revision. */
+/** Each cloud page has an isolated camera and draft. Only editors and owners can save. */
 final class CloudPageEditor extends Stage {
-    private final UUID owner;
+    private final UUID actor;
+    private final boolean editable;
+    private final String link;
     private final CloudPages pages;
     private CloudPage.Snapshot saved;
     private final QuestBook book;
@@ -28,32 +30,51 @@ final class CloudPageEditor extends Stage {
 
     CloudPageEditor(
             Window parent,
-            UUID owner,
+            UUID actor,
             CloudPages pages,
             CloudPage.Snapshot snapshot,
             DesktopSettings settings) {
-        this.owner = owner;
+        this(parent, actor, pages, snapshot, settings, null);
+    }
+
+    CloudPageEditor(
+            Window parent,
+            UUID actor,
+            CloudPages pages,
+            CloudPage.Snapshot snapshot,
+            DesktopSettings settings,
+            String link) {
+        this.link = link;
+        this.actor = actor;
+        editable = snapshot.role() != null && snapshot.role().canEdit();
         this.pages = pages;
         saved = snapshot;
         book = CloudPages.draft(snapshot.page());
         page = book.getPages().getFirst();
         for (var quest : snapshot.page().quests())
             if (quest.assignedTo() != null) assignments.put(quest.id(), quest.assignedTo());
-        book.setEditMode(true);
+        book.setEditMode(editable);
         canvas = new PageView(page, book, this::details, true);
         canvas.applySettings(settings.enabled());
         initOwner(parent);
         initModality(Modality.WINDOW_MODAL);
-        setTitle("QuestBook · Private cloud page");
-        TextField name = new TextField(page.getName());
-        name.setAccessibleText("Page name");
-        EditorLimits.name(name);
-        name.textProperty().bindBidirectional(page.nameProperty());
-        HBox.setHgrow(name, Priority.ALWAYS);
-        Button save = new Button("Save changes");
-        save.getStyleClass().addAll("profile-action", "profile-primary", "clickable");
-        save.setOnAction(event -> save());
-        HBox controls = new HBox(12, name, new ToolbarView(book, null), save);
+        setTitle("QuestBook · Cloud page");
+        HBox controls = new HBox(12);
+        if (editable) {
+            TextField name = new TextField(page.getName());
+            name.setAccessibleText("Page name");
+            EditorLimits.name(name);
+            name.textProperty().bindBidirectional(page.nameProperty());
+            HBox.setHgrow(name, Priority.ALWAYS);
+            Button save = new Button("Save changes");
+            save.getStyleClass().addAll("profile-action", "profile-primary", "clickable");
+            save.setOnAction(event -> save());
+            controls.getChildren().addAll(name, new ToolbarView(book, null), save);
+        } else {
+            Label title = new Label(page.getName());
+            title.getStyleClass().add("profile-label");
+            controls.getChildren().add(title);
+        }
         controls.setAlignment(Pos.CENTER_LEFT);
         controls.setPadding(new Insets(12));
         controls.getStyleClass().add("profile-card");
@@ -72,15 +93,21 @@ final class CloudPageEditor extends Stage {
         status.setText(
                 "Revision "
                         + saved.revision()
-                        + " · Edit structure and assignments here. Progress and rewards are"
-                        + " preserved.");
+                        + " · "
+                        + (editable
+                                ? link != null
+                                        ? "Shared link · Edit quest structure. Assignments stay"
+                                              + " with members."
+                                        : "Edit structure and assignments here. Progress and"
+                                              + " rewards are preserved."
+                                : "Read only. Select a quest to see its details."));
         setOnCloseRequest(
                 event -> {
                     if (layout.isDisabled()) {
                         event.consume();
                         return;
                     }
-                    if (!saved.page().equals(snapshot())) {
+                    if (editable && !saved.page().equals(snapshot())) {
                         Alert discard =
                                 new Alert(
                                         Alert.AlertType.CONFIRMATION,
@@ -99,30 +126,64 @@ final class CloudPageEditor extends Stage {
     }
 
     private void save() {
+        if (!editable) return;
         layout.setDisable(true);
         status.setText("Saving…");
-        pages.save(
-                snapshot(),
-                saved.revision(),
+        java.util.function.Consumer<CloudPage.Snapshot> done =
                 updated -> {
                     saved = updated;
                     layout.setDisable(false);
                     status.setText("Saved revision " + saved.revision() + ".");
-                },
+                };
+        java.util.function.Consumer<String> failed =
                 error -> {
                     layout.setDisable(false);
                     status.setText(error);
-                });
+                };
+        if (link == null) pages.save(snapshot(), saved.revision(), done, failed);
+        else pages.linked(link, new CloudPage.Write(saved.revision(), snapshot()), done, failed);
     }
 
-    /** Assignment targets stay restricted to the owner until memberships exist. */
+    /** Render the saved data without exposing the local progress and reward controls. */
+    private void inspect(UUID id) {
+        var node =
+                saved.page().quests().stream()
+                        .filter(q -> q.id().equals(id))
+                        .findFirst()
+                        .orElseThrow();
+        StringBuilder text = new StringBuilder(Objects.toString(node.description(), ""));
+        if (!node.tasks().isEmpty()) text.append("\n\nTasks");
+        for (var task : node.tasks())
+            text.append(task.completed() ? "\n✓ " : "\n○ ").append(task.name());
+        if (!node.rewards().isEmpty()) text.append("\n\nRewards");
+        for (var reward : node.rewards()) {
+            text.append("\n").append(reward.name());
+            if (reward.xp() != null) text.append(" · ").append(reward.xp()).append(" XP");
+            if (reward.claimed()) text.append(" (claimed)");
+        }
+        TextArea body = new TextArea(text.toString().strip());
+        body.setEditable(false);
+        body.setWrapText(true);
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.initOwner(this);
+        dialog.setTitle("Quest details");
+        dialog.setHeaderText(node.name());
+        dialog.getDialogPane().setContent(body);
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        dialog.showAndWait();
+    }
+
     private void details(Quest quest) {
+        if (!editable) {
+            inspect(quest.getId());
+            return;
+        }
         layout.setDisable(true);
         CheckBox assigned = new CheckBox("Assigned to me");
-        assigned.setSelected(assignments.containsKey(quest.getId()));
+        assigned.setSelected(actor.equals(assignments.get(quest.getId())));
         assigned.setOnAction(
                 event -> {
-                    if (assigned.isSelected()) assignments.put(quest.getId(), owner);
+                    if (assigned.isSelected()) assignments.put(quest.getId(), actor);
                     else assignments.remove(quest.getId());
                 });
         assigned.getStyleClass().add("profile-action");
@@ -141,7 +202,7 @@ final class CloudPageEditor extends Stage {
                         });
         overlay.getChildren().add(detail);
         BorderPane panel = new BorderPane(overlay);
-        panel.setTop(assigned);
+        if (link == null) panel.setTop(assigned);
         BorderPane.setAlignment(assigned, Pos.CENTER);
         BorderPane.setMargin(assigned, new Insets(10, 0, 0, 0));
         root.getChildren().addAll(shade, panel);

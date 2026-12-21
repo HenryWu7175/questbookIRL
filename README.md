@@ -73,11 +73,29 @@ With [optional account setup](run.md#optional-account-setup), open **Sign in** o
 
 The account sidebar has five sections that require sign-in. **Profile** edits your cloud display name. **Cloud pages** lets you upload a private copy of a local page and reopen it on another device. **Security** explains mandatory TOTP and lets email users change their password. **Devices** lists active sessions and supports remote sign-out. **Privacy** exports profile and device information or starts permanent deletion of your account and cloud pages. Changing a password or deleting an account requires a signed-in session, fresh browser login and TOTP. The back arrow on **Sign in** and **Create account** returns to the section you opened them from.
 
-### Private cloud pages
+### Cloud pages and permissions
 
 Choose **Account → Cloud pages**, select a local page and click **Upload page**. QuestBook first saves a one-page backup in `~/.irlquestbook/upload-backups/`. The copy includes quests, connections, tasks, rewards and their progress. Your guest profile, total XP and other pages stay on the device. The local and cloud copies are independent.
 
-Use **Open** to edit the cloud copy. You can assign a quest to yourself in its details. Click **Save changes** to publish your edits to your private library. Repeating the same upload keeps one cloud copy. If another device saved a newer version, keep a record of your pending edits before closing, then reopen the page and reapply them. There is no automatic merge. Member access, shared progress and XP attribution are planned for later phases.
+Uploads start private. Repeating an upload keeps one copy. **Pin** moves a page to the top of your own cloud list. Each page shows your role.
+
+| Role | Available actions |
+|---|---|
+| Owner | Edit the page and manage invitations, roles and links. Transfer ownership or delete through the API. |
+| Editor | Edit the map, quests and assignments |
+| Commenter or Viewer | Browse the map and inspect quest details in read-only mode |
+
+Choose **Open** to view a page. Owners and editors can select **Assigned to me** in quest details and use **Save changes** to update the cloud copy. If someone else saved a newer revision, keep a record of pending edits, reopen the page and reapply them. There is no automatic merge.
+
+### Share a cloud page
+
+Sign in and choose **Share** under **Account → Cloud pages**, or hover over a page in the sidebar and click **Share page**. The sidebar asks before uploading a local-only page. If a cloud copy exists, sharing applies to its saved revision. A server that omits the caller's role opens pages read-only.
+
+- **Invite people** by entering their verified sign-in email and selecting a role. Invitations appear in the recipient's **Cloud pages** after refresh and expire in 14 days. No email is sent. The recipient must accept before the page appears in their library. Owners can cancel pending invitations, change roles or remove members.
+- **Create link** makes a single public URL for 1, 7 or 30 days. Copy it before closing the dialog. Only a hash is stored on the server. **Replace link** immediately invalidates the previous URL. **Revoke** disables link access while preserving memberships.
+- **Anyone with the link can read the page**, including descriptions, tasks and rewards. The browser shows an expandable quest list. For signed-in access, paste the URL into **Account → Cloud pages → Open link** on the same server. An editor link permits structural edits without adding the user to the library. Member assignments are hidden from link users.
+
+Links can be forwarded. Removing a member leaves any public link active, so revoke or replace it too if that person has the URL. Transferring ownership cancels pending invitations and links. Previously downloaded copies remain available. Comments and cooperative XP are planned for later phases. See [sharing checks](run.md#test-page-permissions).
 
 In the detail panel, **Previous quest** and **Next quest** appear when there is exactly one connection in that direction. You can preview locked quests without completing anything. Choose ambiguous paths on the map.
 
@@ -123,7 +141,7 @@ Enter edit mode to see **Add Page** and **Import Page** below the scrolling page
 
 Copies and imports keep quest descriptions, tasks, rewards and connections between the copied quests. A quest copied alone starts without prerequisites. Each copy starts with unchecked tasks, incomplete quests and unclaimed rewards. Your XP stays the same.
 
-Hover over a page in the sidebar and select **Share page** to preview invitation and link permissions. You can try **Restricted** or **Anyone with the link** and choose Viewer, Commenter or Editor. These choices reset when you close the dialog. Sending invitations and copying public links are disabled. Use **Save page template...** to share an independent copy.
+Use **Save page template...** to share an independent copy offline. For collaboration, [share a cloud page](#share-a-cloud-page).
 
 ### Editing and import limits
 

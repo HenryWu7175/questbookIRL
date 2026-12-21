@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import irlquestbook.model.*;
 import irlquestbook.service.*;
+import irlquestbook.shared.CloudPage;
 import irlquestbook.shared.Limits;
 import irlquestbook.shared.PageAccess;
 import irlquestbook.shared.Profile;
@@ -29,6 +30,54 @@ import java.util.concurrent.*;
 /** Exercises real JavaFX scene nodes without showing windows. Requires a desktop toolkit. */
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
+    @Test
+    void cloudEditingToolsRequireWriteAccess(@TempDir Path dir) throws Exception {
+        onFx(
+                () -> {
+                    var doc =
+                            CloudPages.capture(
+                                    QuestBook.starterBook().getPages().getFirst(),
+                                    java.util.Map.of());
+                    var parent = new Stage();
+                    parent.setScene(new Scene(new StackPane()));
+                    for (var role : PageAccess.Role.values()) {
+                        var window =
+                                new CloudPageEditor(
+                                        parent,
+                                        java.util.UUID.randomUUID(),
+                                        null,
+                                        new CloudPage.Snapshot(1L, java.util.Map.of(), doc, role),
+                                        new DesktopSettings(dir.resolve("settings.properties")));
+                        try {
+                            var root = window.getScene().getRoot();
+                            root.applyCss();
+                            root.layout();
+                            var buttons = root.lookupAll(".button");
+                            assertEquals(
+                                    role.canEdit(),
+                                    buttons.stream()
+                                            .anyMatch(
+                                                    n ->
+                                                            n instanceof Button b
+                                                                    && "Save changes"
+                                                                            .equals(b.getText())),
+                                    role.name());
+                            assertEquals(
+                                    role.canEdit(),
+                                    buttons.stream()
+                                            .anyMatch(
+                                                    n ->
+                                                            "Auto-format all questlines on this page"
+                                                                    .equals(n.getAccessibleText())),
+                                    role.name());
+                        } finally {
+                            window.dispose();
+                        }
+                    }
+                    return null;
+                });
+    }
+
     @Test
     void deviceSettingsSaveAcrossSectionsWithoutChangingTheMap(@TempDir Path dir) throws Exception {
         onFx(

@@ -58,7 +58,8 @@ final class PageView extends Pane {
     }
 
     private boolean canMove() {
-        return book.getEditMode() || !preferences.contains(Option.EDIT_ONLY_DRAG);
+        return book.getEditMode()
+                || (!structureOnly && !preferences.contains(Option.EDIT_ONLY_DRAG));
     }
 
     private record Edge(Quest source, Quest dest) {}
@@ -177,6 +178,7 @@ final class PageView extends Pane {
                                         + " camera.",
                                 Feather.GRID,
                                 this::formatPage));
+        if (structureOnly && !book.getEditMode()) controls.getChildren().removeLast();
         legend.setManaged(false);
         notice.setMouseTransparent(true);
         notice.setManaged(false);
@@ -248,6 +250,7 @@ final class PageView extends Pane {
      * consecutive copies so they remain individually selectable.
      */
     void paste(Copy copy) {
+        if (structureOnly && !book.getEditMode()) return;
         if (copy == null) {
             notifyUser("Copy a quest or connector first");
             return;
@@ -581,6 +584,7 @@ final class PageView extends Pane {
     }
 
     void deleteSelection() {
+        if (structureOnly && !book.getEditMode()) return;
         if (selection.isEmpty()) return;
         Alert confirm =
                 new Alert(

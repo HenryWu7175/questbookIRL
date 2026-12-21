@@ -2,7 +2,10 @@ package irlquestbook.view;
 
 import irlquestbook.model.*;
 import irlquestbook.service.*;
+import irlquestbook.shared.CloudPage.Snapshot;
 import irlquestbook.shared.CloudPage.Summary;
+import irlquestbook.shared.PageAccess.Role;
+import irlquestbook.shared.Sharing.Invitation;
 
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
@@ -11,13 +14,14 @@ import javafx.util.StringConverter;
 
 import java.util.*;
 
-/** Explicit transfers between the local book and the current account's private library. */
+/** The current account's own pages and pages shared with it. */
 final class CloudPagesView extends VBox {
     private final UUID owner;
     private final CloudPages pages;
     private final DesktopSettings settings;
     private final Label status = new Label();
     private final VBox results = new VBox(10);
+    private final VBox inbox = new VBox(8);
     private final ComboBox<Page> selection = new ComboBox<>();
     private CloudPageEditor editor;
 
@@ -51,7 +55,13 @@ final class CloudPagesView extends VBox {
         heading.getStyleClass().add("profile-value");
         Region space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
-        HBox headingRow = new HBox(10, heading, space, action("Refresh", () -> refresh("")));
+        HBox headingRow =
+                new HBox(
+                        10,
+                        heading,
+                        space,
+                        action("Open link", this::openLink),
+                        action("Refresh", () -> refresh("")));
         headingRow.setAlignment(Pos.CENTER_LEFT);
         status.setWrapText(true);
         getChildren()
@@ -61,6 +71,7 @@ final class CloudPagesView extends VBox {
                         status,
                         new Separator(),
                         headingRow,
+                        inbox,
                         results);
         sceneProperty()
                 .addListener(
@@ -102,6 +113,9 @@ final class CloudPagesView extends VBox {
         status.setText("Loading cloud pages…");
         pages.list(
                 list -> {
+                    inbox.getChildren().clear();
+                    if (list.stream().allMatch(page -> page.role() != null))
+                        pages.inbox(this::showInvitations, message -> status.setText(message));
                     results.getChildren().clear();
                     if (list.isEmpty()) results.getChildren().add(new Label("No cloud pages yet."));
                     for (Summary summary : list) {
@@ -114,11 +128,42 @@ final class CloudPagesView extends VBox {
                                         4,
                                         name,
                                         new Label(
-                                                summary.quests()
+                                                (summary.role() == null
+                                                                ? "Unknown role"
+                                                                : summary.role())
+                                                        + " · "
+                                                        + summary.quests()
                                                         + " quests · Revision "
                                                         + summary.revision()));
                         HBox.setHgrow(info, Priority.ALWAYS);
                         HBox row = new HBox(10, info, action("Open", () -> open(summary.id())));
+                        if (summary.role() == Role.OWNER)
+                            row.getChildren()
+                                    .add(
+                                            1,
+                                            action(
+                                                    "Share",
+                                                    () -> {
+                                                        new ShareDialog(
+                                                                        getScene().getWindow(),
+                                                                        summary,
+                                                                        pages)
+                                                                .showAndWait();
+                                                        if (getScene() != null) refresh("");
+                                                    }));
+                        if (summary.role() != null)
+                            row.getChildren()
+                                    .add(
+                                            1,
+                                            action(
+                                                    summary.pinned() ? "Unpin" : "Pin",
+                                                    () -> {
+                                                        setDisable(true);
+                                                        pages.togglePin(
+                                                                summary,
+                                                                () -> refresh(""),
+                                                                this::report);
+                                                    }));
                         row.setAlignment(Pos.CENTER_LEFT);
                         row.getStyleClass().add("profile-card");
                         results.getChildren().add(row);
@@ -128,25 +173,78 @@ final class CloudPagesView extends VBox {
                 this::report);
     }
 
+    private void showInvitations(List<Invitation> invitations) {
+        inbox.getChildren().clear();
+        if (!invitations.isEmpty()) inbox.getChildren().add(new Label("Invitations"));
+        for (var invite : invitations) {
+            Label title =
+                    new Label(
+                            invite.page()
+                                    + " · "
+                                    + invite.role()
+                                    + "\nFrom "
+                                    + invite.sender()
+                                    + " · Expires "
+                                    + invite.expires().substring(0, 10)
+                                    + " UTC");
+            title.setMnemonicParsing(false);
+            title.setWrapText(true);
+            title.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(title, Priority.ALWAYS);
+            HBox row =
+                    new HBox(
+                            8,
+                            title,
+                            action("Accept", () -> respond(invite, true)),
+                            action("Decline", () -> respond(invite, false)));
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().add("profile-card");
+            inbox.getChildren().add(row);
+        }
+    }
+
+    private void respond(Invitation invitation, boolean accept) {
+        setDisable(true);
+        pages.respond(
+                invitation.id(),
+                accept,
+                () -> refresh(accept ? "Page added to your library." : "Invitation declined."),
+                this::report);
+    }
+
+    private void openLink() {
+        TextInputDialog dialog = new TextInputDialog();
+        dialog.initOwner(getScene().getWindow());
+        dialog.setTitle("Open shared page");
+        dialog.setHeaderText("Paste a QuestBook link from this server");
+        dialog.showAndWait()
+                .map(String::strip)
+                .filter(value -> !value.isEmpty())
+                .ifPresent(
+                        url -> {
+                            setDisable(true);
+                            pages.linked(
+                                    url, null, snapshot -> display(snapshot, url), this::report);
+                        });
+    }
+
     private void open(UUID id) {
         setDisable(true);
         status.setText("Opening cloud page…");
-        pages.open(
-                id,
-                snapshot -> {
-                    if (getScene() == null) return;
-                    report("");
-                    editor =
-                            new CloudPageEditor(
-                                    getScene().getWindow(), owner, pages, snapshot, settings);
-                    editor.setOnHidden(
-                            e -> {
-                                editor.dispose();
-                                editor = null;
-                                if (getScene() != null) refresh("");
-                            });
-                    editor.show();
-                },
-                this::report);
+        pages.open(id, snapshot -> display(snapshot, null), this::report);
+    }
+
+    private void display(Snapshot snapshot, String link) {
+        if (getScene() == null) return;
+        report("");
+        editor =
+                new CloudPageEditor(getScene().getWindow(), owner, pages, snapshot, settings, link);
+        editor.setOnHidden(
+                e -> {
+                    editor.dispose();
+                    editor = null;
+                    if (getScene() != null) refresh("");
+                });
+        editor.show();
     }
 }

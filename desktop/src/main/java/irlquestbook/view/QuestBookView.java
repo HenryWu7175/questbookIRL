@@ -151,7 +151,8 @@ public final class QuestBookView extends BorderPane {
                             setLeft(sections);
                             getCenter().requestFocus();
                         },
-                        sharing);
+                        sharing,
+                        auth);
         sidebar.prefWidthProperty().bind(widthProperty().multiply(0.25));
         setLeft(sidebar);
         addEventFilter(

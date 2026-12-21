@@ -55,6 +55,43 @@ class PageApiIT {
     }
 
     @Test
+    void migrationPreservesIndependentPrivateCopiesOfOneSource() {
+        var schema =
+                Flyway.configure()
+                        .dataSource(db.getDataSource())
+                        .schemas("private_books")
+                        .defaultSchema("private_books");
+        schema.target("5").load().migrate();
+        UUID page = UUID.randomUUID();
+        for (String subject : List.of("first", "second")) {
+            UUID account = UUID.randomUUID();
+            db.update(
+                    "INSERT INTO private_books.accounts(id,issuer,subject) VALUES(?,'fixture',?)",
+                    account,
+                    subject);
+            db.update(
+                    """
+INSERT INTO private_books.owned_pages(owner_id,page_id,revision,graph,entity_revisions)
+VALUES(?,?,7,jsonb_build_object('id',?::uuid,'name',?::text,'quests','[]'::jsonb),'{}')
+""",
+                    account,
+                    page,
+                    page,
+                    subject);
+        }
+        assertEquals(2, schema.target("latest").load().migrate().migrationsExecuted);
+        assertEquals(
+                List.of("first", "second"),
+                db.queryForList(
+                        """
+SELECT graph->>'name' FROM private_books.page_access JOIN private_books.owned_pages USING(owner_id,page_id)
+WHERE page_id=? AND account_id=owner_id AND role='OWNER' AND revision=7 AND NOT pinned AND position=0 ORDER BY 1
+""",
+                        String.class,
+                        page));
+    }
+
+    @Test
     void freshSchemaAndVersionOneUpgradePreserveExistingRows() {
         assertEquals("UP", http.getForObject("/api/v1/health", Map.class).get("status"));
         var config =
@@ -78,7 +115,7 @@ class PageApiIT {
                         .schemas("legacy")
                         .defaultSchema("legacy")
                         .load();
-        assertEquals(4, upgrade.migrate().migrationsExecuted);
+        assertEquals(6, upgrade.migrate().migrationsExecuted);
         assertEquals(0, upgrade.migrate().migrationsExecuted);
         assertEquals(
                 "Old quest",

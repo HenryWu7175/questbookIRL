@@ -1,6 +1,8 @@
 package irlquestbook.view;
 
 import irlquestbook.model.*;
+import irlquestbook.service.AuthService;
+import irlquestbook.service.CloudAccount;
 import irlquestbook.service.SharingService;
 import irlquestbook.shared.Limits;
 import irlquestbook.shared.PageAccess;
@@ -31,6 +33,7 @@ final class SidebarView extends VBox {
 
     private final Consumer<Destination> openView;
     private final SharingService sharing;
+    private final AuthService auth;
     private final Consumer<Page> show;
     private final VBox rows = new VBox();
     private final Map<Page, Button> buttons = new HashMap<>();
@@ -40,7 +43,7 @@ final class SidebarView extends VBox {
     private final ScrollPane scroll = new ScrollPane(rows);
 
     SidebarView(QuestBook book, Consumer<Page> show, Consumer<String> openLink) {
-        this(book, show, openLink, edit -> {}, SharingService.LOCAL);
+        this(book, show, openLink, edit -> {}, SharingService.LOCAL, AuthService.OFFLINE);
     }
 
     SidebarView(
@@ -48,7 +51,9 @@ final class SidebarView extends VBox {
             Consumer<Page> show,
             Consumer<String> openLink,
             Consumer<Destination> openView,
-            SharingService sharing) {
+            SharingService sharing,
+            AuthService auth) {
+        this.auth = auth;
         this.openView = openView;
         this.sharing = sharing;
         this.book = book;
@@ -246,9 +251,13 @@ final class SidebarView extends VBox {
         hint.getStyleClass().add("quest-tooltip");
         share.setTooltip(hint);
         share.setOnAction(
-                e ->
+                e -> {
+                    if (auth instanceof CloudAccount account && account.currentUser().isPresent())
+                        ShareDialog.openCloud(getScene().getWindow(), page, account.pages());
+                    else
                         new ShareDialog(getScene().getWindow(), page, sharing.access(page.getId()))
-                                .showAndWait());
+                                .showAndWait();
+                });
         HBox row = new HBox(3, button, name, share, delete);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setMinHeight(40);
