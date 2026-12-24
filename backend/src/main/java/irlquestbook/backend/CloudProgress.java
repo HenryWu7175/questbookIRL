@@ -58,7 +58,13 @@ ORDER BY revision DESC,occurred_at DESC LIMIT 20
                                 owner,
                                 page)
                         : List.of();
-        return new Progress(mine, names, xp, recent);
+        return new Progress(
+                mine,
+                names,
+                xp,
+                recent,
+                db.queryForObject(
+                        "SELECT unread_comments(?,?,?)", Integer.class, owner, page, actor));
     }
 
     private record Change(UUID owner, UUID page, UUID actor, long revision) {}

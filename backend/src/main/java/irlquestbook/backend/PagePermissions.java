@@ -82,6 +82,19 @@ WHERE account_id=? AND page_id=? AND owner_id=?
         return lock(actor, id).orElseThrow(ApiErrors::missing);
     }
 
+    /** Resolve both membership and link access under the same lock used by mutations. */
+    record Resolved(UUID owner, Role role, PagePermissions.LinkAccess link) {}
+
+    Resolved resolve(UUID actor, UUID id, String token) {
+        if (token != null) {
+            var link = link(token);
+            if (!id.equals(link.id())) throw missing();
+            return new Resolved(link.owner(), link.role(), link);
+        }
+        var member = require(actor, id);
+        return new Resolved(member.owner(), member.role(), null);
+    }
+
     record LinkAccess(UUID owner, UUID id, Role role) {}
 
     /** Lock first, then re-read in case revocation or regeneration won the race. */

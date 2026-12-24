@@ -44,6 +44,15 @@ INSERT INTO owned_pages(owner_id,page_id,revision,graph,entity_revisions)
 SELECT id,id,1,jsonb_build_object('id',id,'name','fixture','quests','[]'::jsonb),'{}' FROM accounts;
 UPDATE owned_pages SET revision = revision + 1;
 BEGIN;
+INSERT INTO page_comments(id,owner_id,page_id,author_id,body)
+SELECT gen_random_uuid(),owner_id,page_id,owner_id,'Test comment' FROM owned_pages;
+INSERT INTO comment_reads(account_id,comment_id) SELECT author_id,id FROM page_comments;
+SELECT unread_comments(owner_id,page_id,owner_id) FROM owned_pages;
+DELETE FROM page_comments;
+INSERT INTO page_operations(owner_id,page_id,revision,operation_id,actor_id,request_digest,action,inverse)
+SELECT owner_id,page_id,revision,gen_random_uuid(),owner_id,'test','EDIT','{}' FROM owned_pages;
+UPDATE page_operations SET inverse=NULL WHERE revision=2;
+SELECT * FROM page_operations LIMIT 0;
 INSERT INTO quest_completions(owner_id,page_id,quest_id,actor_id)
 SELECT owner_id,page_id,page_id,owner_id FROM owned_pages;
 INSERT INTO page_activity(event_id,owner_id,page_id,revision,actor_id,action,quest_id,target_id,xp)
@@ -71,7 +80,7 @@ END $$;
 DELETE FROM owned_pages;
 ROLLBACK;
 SQL
-for denied in 'CREATE TABLE unwanted(id integer)' 'DELETE FROM pages' 'SELECT * FROM quests' 'DROP TABLE accounts'; do
+for denied in 'CREATE TABLE unwanted(id integer)' 'DELETE FROM pages' 'SELECT * FROM quests' 'DROP TABLE accounts' 'UPDATE page_comments SET body=body' 'DELETE FROM comment_reads' 'DELETE FROM page_operations' 'UPDATE page_operations SET revision=3'; do
   if sql questbook -c "SET ROLE questbook_runtime; $denied" >/dev/null 2>&1; then
     echo "Unexpected runtime privilege: $denied" >&2; exit 1
   fi

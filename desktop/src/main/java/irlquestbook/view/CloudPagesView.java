@@ -135,6 +135,16 @@ final class CloudPagesView extends VBox {
                                                         + summary.quests()
                                                         + " quests · Revision "
                                                         + summary.revision()));
+                        if (summary.unreadComments() > 0) {
+                            var badge =
+                                    new Label(
+                                            summary.unreadComments() == 1
+                                                    ? "1 unread comment"
+                                                    : summary.unreadComments()
+                                                            + " unread comments");
+                            badge.getStyleClass().add("comment-badge");
+                            info.getChildren().add(badge);
+                        }
                         HBox.setHgrow(info, Priority.ALWAYS);
                         HBox row = new HBox(10, info, action("Open", () -> open(summary.id())));
                         if (summary.role() == Role.OWNER)

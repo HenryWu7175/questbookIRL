@@ -4,6 +4,7 @@ import irlquestbook.model.*;
 import irlquestbook.service.BookData.*;
 import irlquestbook.shared.CloudPage;
 import irlquestbook.shared.CloudPage.*;
+import irlquestbook.shared.Discussion;
 import irlquestbook.shared.Sharing.*;
 
 import java.io.IOException;
@@ -195,9 +196,61 @@ public final class CloudPages {
         execute(() -> client.progress(page, command, link), done, error);
     }
 
-    public void poll(
-            Snapshot previous, String link, Consumer<Snapshot> done, Consumer<String> error) {
-        execute(() -> client.poll(previous, link), done, error);
+    public void comments(
+            UUID page,
+            UUID quest,
+            long before,
+            String link,
+            Consumer<Discussion.Batch> done,
+            Consumer<String> error) {
+        execute(() -> client.comments(page, quest, before, link), done, error);
+    }
+
+    public void postComment(
+            UUID page, Discussion.Post post, String link, Runnable done, Consumer<String> error) {
+        execute(
+                () -> {
+                    client.postComment(page, post, link);
+                    return null;
+                },
+                ignored -> done.run(),
+                error);
+    }
+
+    public void deleteComment(
+            UUID page, UUID comment, String link, Runnable done, Consumer<String> error) {
+        execute(
+                () -> {
+                    client.deleteComment(page, comment, link);
+                    return null;
+                },
+                ignored -> done.run(),
+                error);
+    }
+
+    public void markRead(
+            UUID page, Discussion.Seen seen, String link, Runnable done, Consumer<String> error) {
+        execute(
+                () -> {
+                    client.markRead(page, seen, link);
+                    return null;
+                },
+                ignored -> done.run(),
+                error);
+    }
+
+    public void changes(
+            Snapshot previous, String link, Consumer<Changes> done, Consumer<String> error) {
+        execute(() -> client.changes(previous, link), done, error);
+    }
+
+    public void operate(
+            UUID page,
+            Operation operation,
+            String link,
+            Consumer<Snapshot> done,
+            Consumer<String> error) {
+        execute(() -> client.operate(page, operation, link), done, error);
     }
 
     public void list(Consumer<List<Summary>> done, Consumer<String> error) {
@@ -271,8 +324,9 @@ public final class CloudPages {
                                                         + " cloud pages.");
                                     else if (failure instanceof IdentityClient.PageConflict)
                                         error.accept(
-                                                "A different version is already saved. Reopen the"
-                                                        + " cloud page to see the latest changes.");
+                                                "This change conflicts with the saved page or its"
+                                                    + " undo history. Refresh and review the latest"
+                                                    + " changes.");
                                     else if (failure instanceof IdentityClient.InvalidPage)
                                         error.accept(
                                                 "Check page limits and assignments. Reopen"

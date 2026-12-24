@@ -85,6 +85,13 @@ final class CloudProgressDialog extends Dialog<Command> {
         getDialogPane().setContent(scroll);
     }
 
+    /** Discussions are available even on locked quests and to read-only viewers. */
+    void addComments(java.util.function.Consumer<Window> open) {
+        var button = new Button("Quest comments");
+        button.setOnAction(e -> open.accept(button.getScene().getWindow()));
+        body.getChildren().add(0, button);
+    }
+
     private void label(String text) {
         Label label = new Label(text);
         label.setMnemonicParsing(false);

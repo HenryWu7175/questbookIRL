@@ -35,6 +35,18 @@ public record CloudPage(UUID id, String name, List<Node> quests) {
 
     public record Command(Long expectedRevision, UUID questId, Action action, UUID targetId) {}
 
+    /** Exactly one payload per operation. Retries must repeat the original ID and content. */
+    public record Operation(
+            UUID id, Long expectedRevision, CloudPage page, Command progress, UUID inverseOf) {}
+
+    /**
+     * The operation ID is visible only to its author. No actor identifiers or hidden assignments.
+     */
+    public record Change(long revision, UUID operationId, String action, String occurredAt) {}
+
+    /** A complete personalized snapshot also covers gaps caused by membership or legacy writes. */
+    public record Changes(Snapshot snapshot, List<Change> changes, boolean reset) {}
+
     public record Activity(
             long revision,
             String actor,
@@ -46,20 +58,40 @@ public record CloudPage(UUID id, String name, List<Node> quests) {
 
     /** Public completion labels, personalized eligibility and members-only activity. */
     public record Progress(
-            Set<UUID> mine, Map<UUID, String> completedBy, long xp, List<Activity> recent) {}
+            Set<UUID> mine,
+            Map<UUID, String> completedBy,
+            long xp,
+            List<Activity> recent,
+            Integer unreadComments) {
+        public Progress(
+                Set<UUID> mine, Map<UUID, String> completedBy, long xp, List<Activity> recent) {
+            this(mine, completedBy, xp, recent, null);
+        }
+    }
 
     public record Snapshot(
             long revision,
             Map<UUID, Long> entityRevisions,
             CloudPage page,
             PageAccess.Role role,
-            Progress progress) {
+            Progress progress,
+            boolean collaboration) {
+        /** Older servers omit this capability, so older snapshots keep the legacy save path. */
+        public Snapshot(
+                long revision,
+                Map<UUID, Long> entityRevisions,
+                CloudPage page,
+                PageAccess.Role role,
+                Progress progress) {
+            this(revision, entityRevisions, page, role, progress, true);
+        }
+
         public Snapshot(
                 long revision,
                 Map<UUID, Long> entityRevisions,
                 CloudPage page,
                 PageAccess.Role role) {
-            this(revision, entityRevisions, page, role, null);
+            this(revision, entityRevisions, page, role, null, false);
         }
     }
 
@@ -70,7 +102,8 @@ public record CloudPage(UUID id, String name, List<Node> quests) {
             int quests,
             PageAccess.Role role,
             boolean pinned,
-            int position) {}
+            int position,
+            int unreadComments) {}
 
     public record Member(UUID accountId, String name, PageAccess.Role role) {}
 
