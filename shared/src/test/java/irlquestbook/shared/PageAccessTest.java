@@ -10,12 +10,11 @@ import java.util.*;
 
 class PageAccessTest {
     @Test
-    void anonymousLinksAreReadOnlyAndOwnershipCannotBeGranted() {
+    void linksRequireAuthenticationAndCannotGrantOwnership() {
         for (Role role : List.of(Role.VIEWER, Role.COMMENTER, Role.EDITOR)) {
             assertTrue(Visibility.RESTRICTED.linkAccess(role, true).isEmpty());
             assertTrue(Visibility.RESTRICTED.linkAccess(role, false).isEmpty());
-            assertEquals(
-                    Role.VIEWER, Visibility.ANYONE_WITH_LINK.linkAccess(role, false).orElseThrow());
+            assertTrue(Visibility.ANYONE_WITH_LINK.linkAccess(role, false).isEmpty());
             assertEquals(role, Visibility.ANYONE_WITH_LINK.linkAccess(role, true).orElseThrow());
             assertFalse(new PageAccess(Scope.SHARED, role, Visibility.RESTRICTED).canManage());
         }

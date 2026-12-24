@@ -7,6 +7,7 @@ import irlquestbook.shared.CloudPage.Snapshot;
 import irlquestbook.shared.PageAccess.Role;
 import irlquestbook.shared.Sharing.*;
 
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.OAuth2AuthenticatedPrincipal;
@@ -249,10 +250,14 @@ ON CONFLICT(owner_id,page_id) DO UPDATE SET digest=excluded.digest,role=excluded
 
     /** The token is carried in a header, outside URL paths, query strings and access logs. */
     @PostMapping("/shared")
-    Snapshot resolve(
+    ResponseEntity<Snapshot> resolve(
             @AuthenticationPrincipal OAuth2AuthenticatedPrincipal user,
+            @RequestHeader(value = "X-QuestBook-Version", required = false) String known,
             @RequestHeader("X-Page-Link") String token) {
         var link = permissions.link(token);
-        return pages.linked(link, user != null);
+        UUID actor = UUID.fromString(user.getName());
+        if (pages.unchanged(link.owner(), link.id(), actor, link.role(), known))
+            return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(pages.linked(link, actor));
     }
 }

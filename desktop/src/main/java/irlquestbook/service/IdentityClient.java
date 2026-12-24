@@ -45,7 +45,16 @@ class IdentityClient {
     }
 
     private String send(String path, String method, Object body, String link) throws Exception {
+        return send(path, method, body, link, null);
+    }
+
+    private String send(String path, String method, Object body, String link, Snapshot previous)
+            throws Exception {
         var request = HttpRequest.newBuilder(api.resolve(path)).timeout(Duration.ofSeconds(20));
+        if (previous != null && previous.progress() != null)
+            request.header(
+                    "X-QuestBook-Version",
+                    previous.revision() + ":" + previous.progress().xp() + ":" + previous.role());
         if (link != null) request.header("X-Page-Link", linkToken(link));
         if (token != null) request.header("Authorization", "Bearer " + token);
         if (body != null) request.header("Content-Type", "application/json");
@@ -71,12 +80,33 @@ class IdentityClient {
         return response.body();
     }
 
+    /** A desktop link is pasted into Open link. Older browser links still resolve here. */
+    String desktopLink(String token) {
+        return "questbook://" + api.getRawAuthority() + "/page#" + token;
+    }
+
     /** Only send the capability to the configured API, never to a pasted destination. */
     String linkToken(String url) throws PageUnavailable {
-        String prefix = api.resolve("/share.html#").toString();
+        String prefix =
+                url.startsWith("questbook://")
+                        ? desktopLink("")
+                        : api.resolve("/share.html#").toString();
         if (!url.startsWith(prefix) || !url.substring(prefix.length()).matches("[A-Za-z0-9_-]{43}"))
             throw new PageUnavailable();
         return url.substring(prefix.length());
+    }
+
+    Snapshot progress(UUID id, Command command, String url) throws Exception {
+        return gson.fromJson(
+                send("me/pages/" + id + "/progress", "POST", command, url), Snapshot.class);
+    }
+
+    Snapshot poll(Snapshot previous, String url) throws Exception {
+        String body =
+                url == null
+                        ? send("me/pages/" + previous.page().id(), "GET", null, null, previous)
+                        : send("shared", "POST", null, url, previous);
+        return body.isEmpty() ? previous : gson.fromJson(body, Snapshot.class);
     }
 
     Snapshot linked(String url, Write update) throws Exception {
@@ -93,7 +123,7 @@ class IdentityClient {
 
     String generate(UUID id, LinkRequest request) throws Exception {
         var secret = gson.fromJson(send("me/pages/" + id + "/link", "PUT", request), Secret.class);
-        return api.resolve("/share.html#" + secret.token()).toString();
+        return desktopLink(secret.token());
     }
 
     List<Invitation> inbox() throws Exception {

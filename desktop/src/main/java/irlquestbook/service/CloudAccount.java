@@ -27,10 +27,16 @@ public final class CloudAccount implements AuthService, AccountService, AutoClos
     private Runnable listener;
 
     public static CloudAccount configured(AccountService guest, Consumer<String> open) {
-        String url = System.getenv("QUESTBOOK_API_URL");
-        if (url == null || url.isBlank()) return null;
+        IdentityClient client = configuredClient(System.getenv("QUESTBOOK_API_URL"));
+        return client == null ? null : new CloudAccount(client, guest, open, Platform::runLater);
+    }
+
+    /** Use staging by default. An invalid override must never redirect local tests to staging. */
+    static IdentityClient configuredClient(String url) {
+        if (url == null) url = "https://questbook-staging-492848782511.us-central1.run.app";
+        if (url.isBlank() || "off".equalsIgnoreCase(url)) return null;
         try {
-            return new CloudAccount(new IdentityClient(url), guest, open, Platform::runLater);
+            return new IdentityClient(url);
         } catch (IllegalArgumentException invalid) {
             return null;
         }

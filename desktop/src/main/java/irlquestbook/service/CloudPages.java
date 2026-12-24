@@ -185,6 +185,21 @@ public final class CloudPages {
         else manage(id, path, "PUT", grant, done, error);
     }
 
+    /** The server chooses the recipient and returns the personalized committed revision. */
+    public void progress(
+            UUID page,
+            Command command,
+            String link,
+            Consumer<Snapshot> done,
+            Consumer<String> error) {
+        execute(() -> client.progress(page, command, link), done, error);
+    }
+
+    public void poll(
+            Snapshot previous, String link, Consumer<Snapshot> done, Consumer<String> error) {
+        execute(() -> client.poll(previous, link), done, error);
+    }
+
     public void list(Consumer<List<Summary>> done, Consumer<String> error) {
         execute(client::pages, done, error);
     }
@@ -260,8 +275,9 @@ public final class CloudPages {
                                                         + " cloud page to see the latest changes.");
                                     else if (failure instanceof IdentityClient.InvalidPage)
                                         error.accept(
-                                                "Check page size, names, quest limits and"
-                                                        + " assignments.");
+                                                "Check page limits and assignments. Reopen"
+                                                    + " completed quests before changing tasks or"
+                                                    + " rewards.");
                                     else
                                         error.accept(
                                                 "Could not confirm the cloud request. Check your"

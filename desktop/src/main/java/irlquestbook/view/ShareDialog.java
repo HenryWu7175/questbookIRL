@@ -45,7 +45,7 @@ final class ShareDialog extends Dialog<Void> {
                             new Alert(
                                     Alert.AlertType.CONFIRMATION,
                                     "Upload a private copy with tasks, rewards and progress before"
-                                        + " sharing? Local changes stay separate.",
+                                            + " sharing? Local changes stay separate.",
                                     ButtonType.CANCEL,
                                     ButtonType.OK);
                     confirm.initOwner(owner);
@@ -236,7 +236,7 @@ final class ShareDialog extends Dialog<Void> {
         Label summary =
                 new Label(
                         live
-                                ? "Anyone with the link · "
+                                ? "Signed-in users with the link · "
                                         + active.role()
                                         + " · Expires "
                                         + active.expires().substring(0, 10)
@@ -244,8 +244,8 @@ final class ShareDialog extends Dialog<Void> {
                                 : "Restricted to members");
         Label hint =
                 new Label(
-                        "Guests can view. Editing requires sign-in. Replacing a link disables the"
-                                + " old one.");
+                        "Sign in to QuestBook and paste the link in Cloud pages → Open link."
+                            + " Replacing it disables the old link.");
         hint.setWrapText(true);
         Button create =
                 action(
@@ -358,7 +358,7 @@ final class ShareDialog extends Dialog<Void> {
         invite.setDisable(readOnly);
         ComboBox<String> access = new ComboBox<>();
         access.setAccessibleText("General access");
-        access.getItems().addAll("Restricted", "Anyone with the link");
+        access.getItems().addAll("Restricted", "Signed-in users with the link");
         access.getSelectionModel()
                 .select(permissions.visibility() == PageAccess.Visibility.RESTRICTED ? 0 : 1);
         access.setMaxWidth(Double.MAX_VALUE);

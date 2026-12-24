@@ -31,6 +31,95 @@ import java.util.concurrent.*;
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
     @Test
+    void cloudProgressShowsOnlyTheRecipientsClaims() throws Exception {
+        onFx(
+                () -> {
+                    var id = java.util.UUID.randomUUID();
+                    var reward =
+                            new CloudPage.Reward(java.util.UUID.randomUUID(), "Bonus", false, 50);
+                    var node =
+                            new CloudPage.Node(
+                                    id,
+                                    "Read",
+                                    "Chapter one",
+                                    0.0,
+                                    0.0,
+                                    true,
+                                    java.util.List.of(),
+                                    java.util.List.of(),
+                                    java.util.List.of(reward),
+                                    null);
+                    var doc =
+                            new CloudPage(
+                                    java.util.UUID.randomUUID(),
+                                    "Reading",
+                                    java.util.List.of(node));
+                    var parent = new Stage();
+                    parent.setScene(new Scene(new StackPane()));
+                    for (boolean mine : new boolean[] {true, false}) {
+                        var progress =
+                                new CloudPage.Progress(
+                                        mine ? java.util.Set.of(id) : java.util.Set.of(),
+                                        java.util.Map.of(id, "Alex"),
+                                        0,
+                                        java.util.List.of());
+                        var snapshot =
+                                new CloudPage.Snapshot(
+                                        1L,
+                                        java.util.Map.of(),
+                                        doc,
+                                        PageAccess.Role.EDITOR,
+                                        progress);
+                        var quest =
+                                CloudPages.draft(doc).getPages().getFirst().getQuests().getFirst();
+                        quest.setRewardRecipient(mine);
+                        assertEquals(
+                                mine ? QuestState.COMPLETED : QuestState.CLAIMED,
+                                quest.stateProperty().get());
+                        var dialog = new CloudProgressDialog(parent, snapshot, node, quest, true);
+                        var scroll = (ScrollPane) dialog.getDialogPane().getContent();
+                        var children = ((VBox) scroll.getContent()).getChildren();
+                        assertTrue(
+                                children.stream()
+                                        .anyMatch(
+                                                n ->
+                                                        n instanceof Label l
+                                                                && l.getText()
+                                                                        .equals(
+                                                                                mine
+                                                                                        ? "Completed"
+                                                                                              + " by You"
+                                                                                        : "Completed"
+                                                                                              + " by Alex")));
+                        assertEquals(
+                                mine,
+                                children.stream()
+                                        .anyMatch(
+                                                n ->
+                                                        n instanceof Button b
+                                                                && b.getText()
+                                                                        .equals(
+                                                                                "Claim all"
+                                                                                    + " rewards")));
+                        if (mine) {
+                            children.stream()
+                                    .filter(
+                                            n ->
+                                                    n instanceof Button b
+                                                            && b.getText()
+                                                                    .equals("Claim all rewards"))
+                                    .map(Button.class::cast)
+                                    .findFirst()
+                                    .orElseThrow()
+                                    .fire();
+                            assertEquals(CloudPage.Action.CLAIM_ALL, dialog.getResult().action());
+                        }
+                    }
+                    return null;
+                });
+    }
+
+    @Test
     void cloudEditingToolsRequireWriteAccess(@TempDir Path dir) throws Exception {
         onFx(
                 () -> {

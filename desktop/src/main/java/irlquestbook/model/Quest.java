@@ -19,6 +19,7 @@ public final class Quest {
             description = new SimpleStringProperty();
     private final DoubleProperty x = new SimpleDoubleProperty(), y = new SimpleDoubleProperty();
     private final BooleanProperty manual = new SimpleBooleanProperty();
+    private final BooleanProperty rewardRecipient = new SimpleBooleanProperty(true);
     private final ObservableList<Quest> prerequisites =
             FXCollections.observableArrayList(q -> new Observable[] {q.stateProperty()});
     private final ObservableList<Subtask> tasks =
@@ -33,7 +34,7 @@ public final class Quest {
             FXCollections.unmodifiableObservableList(rewards);
     private final ObjectBinding<QuestState> state =
             Bindings.createObjectBinding(
-                    this::calculateState, prerequisites, tasks, rewards, manual);
+                    this::calculateState, prerequisites, tasks, rewards, manual, rewardRecipient);
     // A partial claim does not change COMPLETED, so observe the rewards themselves.
     private final BooleanBinding hasClaimedReward =
             Bindings.createBooleanBinding(
@@ -56,8 +57,16 @@ public final class Quest {
         for (Quest q : prerequisites) if (!q.isCompleted()) return QuestState.LOCKED;
         if (tasks.isEmpty() ? !manual.get() : tasks.stream().anyMatch(t -> !t.getCompleted()))
             return QuestState.AVAILABLE;
-        if (rewards.stream().anyMatch(r -> !r.getClaimed())) return QuestState.COMPLETED;
+        if (rewardRecipient.get() && rewards.stream().anyMatch(r -> !r.getClaimed()))
+            return QuestState.COMPLETED;
         return QuestState.CLAIMED;
+    }
+
+    /**
+     * A shared completion unlocks children for everyone. Only its recipient sees pending rewards.
+     */
+    public void setRewardRecipient(boolean recipient) {
+        rewardRecipient.set(recipient);
     }
 
     public boolean isCompleted() {

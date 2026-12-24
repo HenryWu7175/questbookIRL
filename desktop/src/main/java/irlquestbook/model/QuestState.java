@@ -6,6 +6,6 @@ public enum QuestState {
     AVAILABLE,
     /** Finished with at least one outstanding reward. */
     COMPLETED,
-    /** Finished with nothing left to claim, including quests without rewards. */
+    /** Finished with nothing for this user to claim, including other people's completions. */
     CLAIMED
 }

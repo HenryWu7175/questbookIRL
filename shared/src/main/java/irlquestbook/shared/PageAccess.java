@@ -19,8 +19,8 @@ public record PageAccess(Scope scope, Role role, Visibility visibility) {
             Objects.requireNonNull(granted);
             if (granted == Role.OWNER)
                 throw new IllegalArgumentException("Links cannot grant ownership");
-            if (this == RESTRICTED) return Optional.empty();
-            return Optional.of(authenticated ? granted : Role.VIEWER);
+            if (this == RESTRICTED || !authenticated) return Optional.empty();
+            return Optional.of(granted);
         }
     }
 
