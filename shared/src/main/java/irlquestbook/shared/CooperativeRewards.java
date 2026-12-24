@@ -2,7 +2,7 @@ package irlquestbook.shared;
 
 import java.util.UUID;
 
-/** Cooperative policy for the future API. Local quest rewards retain their existing behavior. */
+/** Cooperative policy enforced by the API. Local quests keep their own reward rules. */
 public final class CooperativeRewards {
     private CooperativeRewards() {}
 

@@ -2,6 +2,8 @@
 
 Organize tasks as quests on a map. Connect prerequisites, track subtasks and claim rewards as you finish work.
 
+QuestBook is a **desktop application**. The website handles account authentication only. Local guest books work offline. Cloud pages, invitations, shared progress and rewards are managed in the desktop app.
+
 ## Run on Windows
 
 See [run.md](run.md) for the PowerShell walkthrough. On Windows x64, run setup once from the repository root. It downloads a checksum-verified Temurin JDK 21 and Maven 3.9.11 into the ignored `.venv` directory. The first build requires internet access, curl.exe and tar.exe.
@@ -29,13 +31,13 @@ Run commands from the repository root. The parent POM builds three Java 21 modul
 | [desktop](desktop/src/main/java/irlquestbook) | JavaFX application, local models, offline persistence, editor and account views |
 | [backend](backend/src/main/java/irlquestbook/backend) | Spring Boot REST API, PostgreSQL, Flyway migrations, revision checks and Testcontainers tests |
 
-Use `mvn -pl backend -am verify` to check backend and shared without JavaFX. The desktop command above builds its dependencies and launches the application without a server or a separate Maven install step. The `run-desktop` and `link-desktop` profiles bind JavaFX goals only to the desktop module. Adding `clean` also cleans the parent project's `target/release` directory.
+Use `mvn -pl backend -am verify` to check the backend and shared module without JavaFX. The desktop runs without a local server. Adding `clean` to the full build also cleans `target/release`.
 
 ## Local development API
 
-To test accounts and private pages, [connect the desktop to staging](run.md#connect-the-desktop-to-staging). Backend, shared library and deployment changes merged into `main` [deploy automatically to staging](deploy/README.md#automatic-releases-from-main). Desktop source and documentation changes alone skip deployment. The [local release checks](run.md#test-the-staging-image-locally) use disposable Docker resources and require no Google Cloud account.
+To test accounts and private pages, [connect the desktop to staging](run.md). Backend, shared library and deployment changes merged into `main` [deploy automatically to staging](deploy/README.md#automatic-releases-from-main). Desktop source and documentation changes alone skip deployment. The [local release checks](docs/development.md#test-the-staging-image-locally) use disposable Docker resources and require no Google Cloud account.
 
-The desktop still uses its local JSON save. The API has a separate PostgreSQL database and never imports that save on startup. See [run.md](run.md#start-the-local-api) for PowerShell commands and a request example.
+The desktop still uses its local JSON save. The API has a separate PostgreSQL database and never imports that save on startup. See [the development guide](docs/development.md#start-the-local-api) for PowerShell commands and a request example.
 
 The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted development machine.** Its `/api/v1/pages` endpoints treat callers as one sandbox owner and provide no account isolation. The default profile keeps those sandbox routes closed. The health check is public. The `/account/index.html` portal uses verified Identity Platform credentials for the first step. Account APIs, including `/api/v1/me/pages`, require a separate QuestBook session issued after TOTP confirmation.
 
@@ -67,7 +69,7 @@ The desktop app starts in guest mode. No sign-in, database, API key or network c
 
 Open **Settings** from the same menu to toggle the map legend and hover names, adjust scroll zoom, restrict dragging to edit mode or ask for confirmation before auto-formatting. **Shortcuts** lists keyboard and mouse controls. **Save settings** applies your choices to local maps and the cloud editor on this device. **Restore defaults** also requires saving. Closing the view discards pending changes. Preferences live in `~/.irlquestbook/settings.properties` and stay separate from your pages and account. Demo mode keeps them in memory.
 
-With [optional account setup](run.md#optional-account-setup), open **Sign in** or **Create account**. The hosted QuestBook portal accepts a verified email address and password. Scan the QR code in Google Authenticator or enter the setup key manually, then confirm the six-digit code. A verified provider identity alone cannot open a QuestBook account.
+Open **Account** and choose **Sign in** or **Create account**. The desktop uses staging by default. Set `QUESTBOOK_API_URL` to `off` for guest-only mode or [use a local API](docs/development.md#optional-account-setup). The hosted QuestBook portal accepts a verified email address and password. Scan the QR code in Google Authenticator or enter the setup key manually, then confirm the six-digit code. A verified provider identity alone cannot open a QuestBook account.
 
 **Every sign-in requires a fresh authenticator code.** Use **Forgot password?** on the browser sign-in card to request an email reset link. Resetting the password keeps the authenticator requirement. Losing access to your authenticator can permanently lock you out.
 
@@ -81,21 +83,31 @@ Uploads start private. Repeating an upload keeps one copy. **Pin** moves a page 
 
 | Role | Available actions |
 |---|---|
-| Owner | Edit the page and manage invitations, roles and links. Transfer ownership or delete through the API. |
-| Editor | Edit the map, quests and assignments |
+| Owner | Edit the page, update progress and manage invitations, roles and links. Transfer ownership or delete through the API. |
+| Editor | Edit the map, quests, assignments and progress |
 | Commenter or Viewer | Browse the map and inspect quest details in read-only mode |
 
-Choose **Open** to view a page. Owners and editors can select **Assigned to me** in quest details and use **Save changes** to update the cloud copy. If someone else saved a newer revision, keep a record of pending edits, reopen the page and reapply them. There is no automatic merge.
+Choose **Open** to track progress. On desktop, use **Edit map** to change the layout, edit quests or select **Assigned to me**. **Save changes** publishes the draft. Switch back with **Progress**. If another editor updates the page, unsaved edits stay in the draft. Reopen and reapply them to the newer revision. There is no automatic merge.
+
+### Cooperative progress
+
+Open a cloud quest in the desktop app. Signed-in owners and editors can complete an unlocked quest or check individual tasks. These actions save immediately. Open pages check the current revision every six seconds. The **Activity** view shows members up to 20 recent events.
+
+- **Only the person who completes the quest can claim its rewards.** For a checklist, this is whoever checks the final outstanding task. Assignment and earlier contributions do not grant rewards. The recipient sees light blue while rewards remain. Everyone else sees green and no claim controls. Quests without rewards go straight to green.
+- The first reward claim locks completion for everyone. Before any claim an editor can reopen the quest. The next person to complete it becomes the recipient. Cloud XP goes to that person's account once per claimed reward and stays separate from guest XP.
+- Quest details show **You** to the completer and their display name to others, including signed-in link recipients. An account without a display name appears as **Member**. Guest and historical completions without a recorded account appear as **Anonymous**. A local guest can claim locally. Uploading that page never transfers the guest's rewards to a cloud account.
+- An unclaimed anonymous completion can be reopened and completed again. If a reward was already claimed before upload, the completion stays locked and no cloud user can claim the remaining historical rewards.
 
 ### Share a cloud page
 
 Sign in and choose **Share** under **Account → Cloud pages**, or hover over a page in the sidebar and click **Share page**. The sidebar asks before uploading a local-only page. If a cloud copy exists, sharing applies to its saved revision. A server that omits the caller's role opens pages read-only.
 
 - **Invite people** by entering their verified sign-in email and selecting a role. Invitations appear in the recipient's **Cloud pages** after refresh and expire in 14 days. No email is sent. The recipient must accept before the page appears in their library. Owners can cancel pending invitations, change roles or remove members.
-- **Create link** makes a single public URL for 1, 7 or 30 days. Copy it before closing the dialog. Only a hash is stored on the server. **Replace link** immediately invalidates the previous URL. **Revoke** disables link access while preserving memberships.
-- **Anyone with the link can read the page**, including descriptions, tasks and rewards. The browser shows an expandable quest list. For signed-in access, paste the URL into **Account → Cloud pages → Open link** on the same server. An editor link permits structural edits without adding the user to the library. Member assignments are hidden from link users.
+- **Create link** makes a single desktop share link for 1, 7 or 30 days. Copy it before closing the dialog. Only a hash is stored on the server. **Replace link** immediately invalidates the previous link. **Revoke** disables link access while preserving memberships.
+- **Open a link** by signing in on the same server and pasting it into **Account → Cloud pages → Open link**. Existing `/share.html#…` links can still be pasted here. New `questbook://` links are for copying into the app. Opening a link does not grant permanent membership.
 
-Links can be forwarded. Removing a member leaves any public link active, so revoke or replace it too if that person has the URL. Transferring ownership cancels pending invitations and links. Previously downloaded copies remain available. Comments and cooperative XP are planned for later phases. See [sharing checks](run.md#test-page-permissions).
+
+Links can be forwarded. Removing a member leaves any share link active, so revoke or replace it too if that person has the URL. Transferring ownership cancels pending invitations and links. Previously downloaded copies remain available. Comments are planned for a later phase. See [sharing checks](docs/development.md#test-page-permissions).
 
 In the detail panel, **Previous quest** and **Next quest** appear when there is exactly one connection in that direction. You can preview locked quests without completing anything. Choose ambiguous paths on the map.
 
@@ -169,7 +181,7 @@ The editor enforces the per-page, per-quest, text and XP limits. Removing a subt
 
 Version 3 keeps quest IDs and adds permanent IDs for pages, subtasks and rewards. Opening a valid version 1 or 2 book creates a byte-for-byte backup beside the save named `questbook.json.v1-<uuid>.bak` or `questbook.json.v2-<uuid>.bak`. The app writes the upgrade to a temporary file, reopens and validates it, then atomically replaces the original. Migration runs once. Importing a book as a template leaves its source file alone. Templates exclude the profile and give copied content fresh IDs and progress.
 
-Earlier builds cannot open version 3 saves. Keep the backup if you may need to return to an older build. With the app closed, preserve the current file separately and copy the desired backup to `questbook.json`. The current build will upgrade it again on launch. See [Windows recovery steps](run.md#recover-a-guest-book).
+Earlier builds cannot open version 3 saves. Keep the backup if you may need to return to an older build. With the app closed, preserve the current file separately and copy the desired backup to `questbook.json`. The current build will upgrade it again on launch. See [Windows recovery steps](docs/development.md#recover-a-guest-book).
 
 The app stores a single book per user at `~/.irlquestbook/questbook.json` (Windows `$HOME\.irlquestbook\questbook.json`). Keep only one copy of the app open for that book. Changed data is saved about every two seconds and flushed on normal window close. Use the window close button before ending a terminal session.
 

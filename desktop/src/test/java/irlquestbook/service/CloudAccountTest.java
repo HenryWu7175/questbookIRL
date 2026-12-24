@@ -18,10 +18,28 @@ import java.util.concurrent.*;
 /** Real loopback handoff with an in-memory API double. No credential can be restored at startup. */
 class CloudAccountTest {
     @Test
+    void signInDefaultsToStagingAndRespectsLocalAndOfflineOverrides() {
+        assertEquals(
+                URI.create("https://questbook-staging-492848782511.us-central1.run.app/api/v1/"),
+                CloudAccount.configuredClient(null).api);
+        assertEquals(
+                URI.create("http://127.0.0.1:8080/api/v1/"),
+                CloudAccount.configuredClient("http://127.0.0.1:8080").api);
+        assertNull(CloudAccount.configuredClient("off"));
+        assertNull(CloudAccount.configuredClient(" "));
+        assertNull(CloudAccount.configuredClient("http://example.org"));
+    }
+
+    @Test
     void pastedLinksStayBoundToTheConfiguredServer() throws Exception {
         var client = new IdentityClient("https://quest.example");
         String token = "a".repeat(43);
         assertEquals(token, client.linkToken("https://quest.example/share.html#" + token));
+        assertEquals("questbook://quest.example/page#" + token, client.desktopLink(token));
+        assertEquals(token, client.linkToken(client.desktopLink(token)));
+        assertThrows(
+                IdentityClient.PageUnavailable.class,
+                () -> client.linkToken("questbook://other.example/page#" + token));
         for (String link :
                 java.util.List.of(
                         "https://other.example/share.html#" + token,

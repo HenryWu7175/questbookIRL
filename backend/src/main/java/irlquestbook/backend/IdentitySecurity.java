@@ -45,20 +45,18 @@ class IdentitySecurity {
                 .requestCache(cache -> cache.disable())
                 .authorizeHttpRequests(
                         routes -> {
-                            routes.requestMatchers(
-                                            "/api/v1/health",
-                                            "/error",
-                                            "/share.html",
-                                            "/share.js",
-                                            "/api/v1/shared")
-                                    .permitAll();
+                            routes.requestMatchers("/api/v1/health", "/error").permitAll();
                             if (local)
                                 routes.requestMatchers("/api/v1/pages", "/api/v1/pages/**")
                                         .permitAll();
                             routes.requestMatchers(
                                             "/account/**", "/api/v1/portal", "/api/v1/exchange")
                                     .permitAll();
-                            routes.requestMatchers("/api/v1/auth/**", "/api/v1/me", "/api/v1/me/**")
+                            routes.requestMatchers(
+                                            "/api/v1/auth/**",
+                                            "/api/v1/me",
+                                            "/api/v1/me/**",
+                                            "/api/v1/shared")
                                     .authenticated();
                             routes.anyRequest().denyAll();
                         });

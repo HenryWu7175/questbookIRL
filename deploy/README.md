@@ -1,6 +1,6 @@
 # QuestBook staging
 
-The deployment target is `questbookirl` in `us-central1`. These instructions create billable resources. Use [the offline checks](../run.md#test-the-staging-image-locally) to test changes first. The deployment covers the Spring API only. Desktop packaging, guest books and the local page sandbox stay separate.
+The deployment target is `questbookirl` in `us-central1`. These instructions create billable resources. Use [the offline checks](../docs/development.md#test-the-staging-image-locally) to test changes first. The deployment bundles the desktop API and browser authentication portal in one Spring Boot image. Desktop packaging, guest books and the local page sandbox stay separate.
 
 ## Automatic releases from main
 
@@ -8,13 +8,15 @@ The [questbook-deploy-main trigger](https://console.cloud.google.com/cloud-build
 
 Changes under `backend/` or `shared/`, the root or desktop POM, `Dockerfile`, `.dockerignore`, `cloudbuild.yaml`, `deploy/check-image.sh`, `deploy/stage.sh` or `deploy/traffic.py` qualify. Markdown is ignored. Desktop source and documentation changes alone skip the cloud release. The desktop POM is a build input for the Maven reactor.
 
+After deployment, verify the account portal and desktop sign-in. The retired `/share.html`, `/share.js` and `/share.css` routes must not serve content. Test links by pasting them into **Cloud pages → Open link** in the desktop app.
+
 The trigger uses `cloudbuild.yaml` with `_DEPLOY=true`, `_AUTO_PROMOTE=true` and the existing `qb-builder` identity. It waits up to ten minutes for earlier staging builds before changing the migration job. Compilation, container checks and migration must succeed before Cloud Run stages the candidate. The candidate must be the latest ready revision, and the service must have a single traffic target. The release checks database health, rejection of unauthorized requests, portal configuration and static assets before and after switching traffic. A failed post-switch check routes traffic back and rechecks the previous service. This does not reverse database changes.
 
 Check the [regional build history](https://console.cloud.google.com/cloud-build/builds;region=us-central1?project=questbookirl) for the merge commit and the serving revision. The automated checks never sign in as a user. For a browser sign-in check, use the manual promotion procedure below. Avoid concurrent manual deployments. Disable this trigger before emergency fixes that must stay off staging.
 
 ## Staging verification on December 18, 2026
 
-The [desktop launch instructions](../run.md#connect-the-desktop-to-staging) connect to the [live staging API](https://questbook-staging-492848782511.us-central1.run.app/api/v1/health). Use the release commands below for updates. Skip one-time provisioning for this project.
+The [desktop launch instructions](../run.md) connect to the [live staging API](https://questbook-staging-492848782511.us-central1.run.app/api/v1/health). Use the release commands below for updates. Skip one-time provisioning for this project.
 
 - [Cloud Build c9ae5c91](https://console.cloud.google.com/cloud-build/builds;region=us-central1/c9ae5c91-2308-480a-80bb-572d021e2360?project=questbookirl) passed all four steps. The migration job validated five migrations. The runtime and migrator connected with separate schema permissions. PostgreSQL reported 25 maximum connections.
 - A disposable, preverified email identity enrolled in TOTP. A fresh Chrome login reopened a private page. Anonymous requests, invalid tokens and revoked sessions were denied. Repeating the upload kept one page. Both test accounts were deleted. Email delivery and a physical phone scan remain manual checks.
@@ -30,7 +32,7 @@ The [desktop launch instructions](../run.md#connect-the-desktop-to-staging) conn
 
 ## One-time setup for a new staging project
 
-Use Bash in Cloud Shell with a reviewed checkout at the repository root. Ensure the active account administers the intended project. Complete the [Identity Platform setup](../run.md#optional-account-setup) for a dedicated verified test account. Enable only email/password. QuestBook verifies Google Authenticator codes after the first factor. Only release administrators should control the builder, build definitions, uploaded source and release permissions. The builder has Cloud Run administration within this dedicated project and can deploy code as either service identity.
+Use Bash in Cloud Shell with a reviewed checkout at the repository root. Ensure the active account administers the intended project. Complete the [Identity Platform setup](../docs/development.md#optional-account-setup) for a dedicated verified test account. Enable only email/password. QuestBook verifies Google Authenticator codes after the first factor. Only release administrators should control the builder, build definitions, uploaded source and release permissions. The builder has Cloud Run administration within this dedicated project and can deploy code as either service identity.
 
 After approval for paid resources, run `bash deploy/provision.sh --create-billable-staging`. Review any partial creation before retrying individual failed commands. The script creates the registry with immutable tags, a private source bucket, build and service identities, database password secrets, a generated TOTP encryption key and an empty web key secret and a connector-only Cloud SQL database. It leaves existing project billing and Identity Platform settings alone.
 

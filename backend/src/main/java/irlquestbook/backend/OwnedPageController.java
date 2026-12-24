@@ -31,8 +31,14 @@ class OwnedPageController {
     private final ObjectMapper json;
 
     private final PagePermissions permissions;
+    private final CloudProgress progress;
 
-    OwnedPageController(JdbcTemplate db, ObjectMapper json, PagePermissions permissions) {
+    OwnedPageController(
+            JdbcTemplate db,
+            ObjectMapper json,
+            PagePermissions permissions,
+            CloudProgress progress) {
+        this.progress = progress;
         this.permissions = permissions;
         this.db = db;
         this.json = json;
@@ -59,17 +65,54 @@ ORDER BY pinned DESC,position,updated_at DESC,page_id
     }
 
     @GetMapping("/{id}")
-    Snapshot read(
+    @Transactional(
+            readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    ResponseEntity<Snapshot> read(
             @AuthenticationPrincipal OAuth2AuthenticatedPrincipal user,
+            @RequestHeader(value = "X-QuestBook-Version", required = false) String known,
             @PathVariable("id") UUID id) {
-        return find(UUID.fromString(user.getName()), id).orElseThrow(ApiErrors::missing);
+        UUID actor = UUID.fromString(user.getName());
+        if (unchanged(actor, id, actor, null, known)) return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(find(actor, id, true).orElseThrow(ApiErrors::missing));
+    }
+
+    /** A poll must still resolve current access before skipping the potentially large graph. */
+    boolean unchanged(UUID library, UUID id, UUID actor, Role linkRole, String known) {
+        if (known == null) return false;
+        String current =
+                db
+                        .query(
+                                """
+SELECT revision,role,coalesce((SELECT cloud_xp FROM accounts WHERE id=?),0)
+FROM owned_pages JOIN page_access USING(owner_id,page_id) WHERE account_id=? AND page_id=?
+""",
+                                (row, n) ->
+                                        row.getLong(1)
+                                                + ":"
+                                                + row.getLong(3)
+                                                + ":"
+                                                + (linkRole == null
+                                                        ? row.getString(2)
+                                                        : linkRole.name()),
+                                actor,
+                                library,
+                                id)
+                        .stream()
+                        .findFirst()
+                        .orElseThrow(ApiErrors::missing);
+        return known.equals(current);
     }
 
     private Optional<Snapshot> find(UUID actor, UUID id) {
+        return find(actor, id, false);
+    }
+
+    private Optional<Snapshot> find(UUID actor, UUID id, boolean personalized) {
         return db
                 .query(
                         """
-SELECT revision,entity_revisions,graph,role FROM owned_pages JOIN page_access USING(owner_id,page_id)
+SELECT revision,entity_revisions,graph,role,owner_id FROM owned_pages JOIN page_access USING(owner_id,page_id)
 WHERE account_id=? AND page_id=?
 """,
                         (row, n) -> {
@@ -80,7 +123,14 @@ WHERE account_id=? AND page_id=?
                                                 row.getString(2),
                                                 new TypeReference<Map<UUID, Long>>() {}),
                                         json.readValue(row.getString(3), CloudPage.class),
-                                        Role.valueOf(row.getString(4)));
+                                        Role.valueOf(row.getString(4)),
+                                        personalized
+                                                ? progress.view(
+                                                        row.getObject(5, UUID.class),
+                                                        id,
+                                                        actor,
+                                                        true)
+                                                : null);
                             } catch (JsonProcessingException corrupt) {
                                 throw new IllegalStateException("Unreadable cloud page", corrupt);
                             }
@@ -113,13 +163,14 @@ WHERE account_id=? AND page_id=?
                         .toList());
     }
 
-    Snapshot linked(PagePermissions.LinkAccess link, boolean authenticated) {
+    Snapshot linked(PagePermissions.LinkAccess link, UUID actor) {
         var saved = find(link.owner(), link.id()).orElseThrow(ApiErrors::missing);
         return new Snapshot(
                 saved.revision(),
                 saved.entityRevisions(),
                 assignments(saved.page(), Map.of()),
-                authenticated ? link.role() : Role.VIEWER);
+                link.role(),
+                progress.view(link.owner(), link.id(), actor, false));
     }
 
     /** Bound chunked and fixed-size uploads alike, before materializing the graph. */
@@ -165,8 +216,8 @@ WHERE account_id=? AND page_id=?
             for (var q : prior.page().quests())
                 if (q.assignedTo() != null) assigned.put(q.id(), q.assignedTo());
             var update = new Write(write.expectedRevision(), assignments(write.page(), assigned));
-            persist(id, link.owner(), link.role(), editors, update, prior);
-            return linked(link, true);
+            persist(id, link.owner(), actor, editors, update, prior, false);
+            return linked(link, actor);
         }
         var access = permissions.lock(actor, id).orElse(null);
         if (write.expectedRevision() == 0 && access == null) {
@@ -183,19 +234,63 @@ WHERE account_id=? AND page_id=?
         UUID owner = access == null ? actor : access.owner();
         Set<UUID> editors = access == null ? Set.of(actor) : permissions.editors(owner, id);
         Snapshot prior = access == null ? null : find(actor, id).orElseThrow(ApiErrors::missing);
-        return persist(
-                id, owner, access == null ? Role.OWNER : access.role(), editors, write, prior);
+        persist(id, owner, actor, editors, write, prior, false);
+        return find(actor, id, true).orElseThrow(ApiErrors::missing);
     }
 
-    private Snapshot persist(
-            UUID id, UUID owner, Role role, Set<UUID> editors, Write write, Snapshot prior)
+    /**
+     * Authenticate again and serialize completion, credit and graph changes with all page edits.
+     */
+    @PostMapping("/{id}/progress")
+    @Transactional(rollbackFor = IOException.class)
+    Snapshot progress(
+            @AuthenticationPrincipal OAuth2AuthenticatedPrincipal user,
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "X-Page-Link", required = false) String token,
+            @RequestBody Command command)
+            throws IOException {
+        UUID actor = UUID.fromString(user.getName());
+        var link = token == null ? null : permissions.link(token);
+        UUID owner;
+        if (link != null) {
+            if (!id.equals(link.id())) throw missing();
+            if (!link.role().canEdit()) throw PagePermissions.forbidden();
+            owner = link.owner();
+        } else {
+            var access = permissions.require(actor, id);
+            if (!access.role().canEdit()) throw PagePermissions.forbidden();
+            owner = access.owner();
+        }
+        var prior = find(owner, id).orElseThrow(ApiErrors::missing);
+        CloudPage next = progress.apply(owner, actor, prior, command);
+        persist(
+                id,
+                owner,
+                actor,
+                permissions.editors(owner, id),
+                new Write(prior.revision(), next),
+                prior,
+                true);
+        return link == null
+                ? find(actor, id, true).orElseThrow(ApiErrors::missing)
+                : linked(link, actor);
+    }
+
+    private void persist(
+            UUID id,
+            UUID owner,
+            UUID actor,
+            Set<UUID> editors,
+            Write write,
+            Snapshot prior,
+            boolean progressAction)
             throws IOException {
         Map<UUID, Object> entities = CloudGraph.index(write.page(), editors);
         long actual = prior == null ? 0 : prior.revision();
         if (prior != null
                 && prior.page().equals(write.page())
                 && (write.expectedRevision() == actual || write.expectedRevision() == actual - 1))
-            return prior;
+            return;
         PageValidation.revision(write.expectedRevision(), actual);
         if (prior == null) permissions.checkCapacity(owner);
         var versions = CloudGraph.versions(editors, prior, entities, actual + 1);
@@ -220,6 +315,6 @@ WHERE owner_id=? AND page_id=? AND revision=?
                         id,
                         actual)
                 != 1) throw stale();
-        return new Snapshot(actual + 1, versions, write.page(), role);
+        if (!progressAction) progress.structure(owner, actor, prior, write.page(), actual + 1);
     }
 }

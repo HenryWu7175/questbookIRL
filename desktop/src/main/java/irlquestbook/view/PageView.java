@@ -57,6 +57,14 @@ final class PageView extends Pane {
         return preferences.contains(Option.QUEST_NAMES);
     }
 
+    /** Keep the viewport stable when a new cloud revision replaces the graph. */
+    void copyCamera(PageView previous) {
+        zoom.setX(previous.zoom.getX());
+        zoom.setY(previous.zoom.getY());
+        content.setTranslateX(previous.content.getTranslateX());
+        content.setTranslateY(previous.content.getTranslateY());
+    }
+
     private boolean canMove() {
         return book.getEditMode()
                 || (!structureOnly && !preferences.contains(Option.EDIT_ONLY_DRAG));

@@ -42,6 +42,15 @@ public final class QuestDetailView extends StackPane {
     private void showQuest(Quest selected) {
         quest = selected;
         VBox left = information();
+        if (!editing) {
+            Label by = new Label("Completed by Anonymous");
+            by.visibleProperty()
+                    .bind(
+                            Bindings.createBooleanBinding(
+                                    selected::isCompleted, selected.stateProperty()));
+            by.managedProperty().bind(by.visibleProperty());
+            left.getChildren().add(by);
+        }
         if (editing || !quest.getRewards().isEmpty()) left.getChildren().add(rewards());
         left.getStyleClass().addAll("panel", "l-panel");
         VBox right = tasks();

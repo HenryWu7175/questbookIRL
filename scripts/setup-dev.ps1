@@ -31,7 +31,7 @@ try {
     & "$local\activate.ps1"
     & "$local\mvn.cmd" --version
     if ($LASTEXITCODE) { throw 'Maven Wrapper startup failed.' }
-    & "$local\mvn.cmd" -B -ntp verify
+    & "$local\mvn.cmd" -B -ntp -pl desktop -am verify
     if ($LASTEXITCODE) { throw 'Maven verification failed.' }
 } finally {
     Pop-Location

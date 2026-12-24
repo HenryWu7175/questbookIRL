@@ -23,8 +23,45 @@ public record CloudPage(UUID id, String name, List<Node> quests) {
     /** Zero creates a page. Later writes must cite a revision the caller actually read. */
     public record Write(Long expectedRevision, CloudPage page) {}
 
+    /** A command never supplies the actor, completion recipient or XP amount. */
+    public enum Action {
+        COMPLETE,
+        REOPEN,
+        CHECK,
+        UNCHECK,
+        CLAIM,
+        CLAIM_ALL
+    }
+
+    public record Command(Long expectedRevision, UUID questId, Action action, UUID targetId) {}
+
+    public record Activity(
+            long revision,
+            String actor,
+            String action,
+            UUID questId,
+            UUID targetId,
+            int xp,
+            String occurredAt) {}
+
+    /** Public completion labels, personalized eligibility and members-only activity. */
+    public record Progress(
+            Set<UUID> mine, Map<UUID, String> completedBy, long xp, List<Activity> recent) {}
+
     public record Snapshot(
-            long revision, Map<UUID, Long> entityRevisions, CloudPage page, PageAccess.Role role) {}
+            long revision,
+            Map<UUID, Long> entityRevisions,
+            CloudPage page,
+            PageAccess.Role role,
+            Progress progress) {
+        public Snapshot(
+                long revision,
+                Map<UUID, Long> entityRevisions,
+                CloudPage page,
+                PageAccess.Role role) {
+            this(revision, entityRevisions, page, role, null);
+        }
+    }
 
     public record Summary(
             UUID id,

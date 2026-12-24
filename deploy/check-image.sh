@@ -44,6 +44,13 @@ INSERT INTO owned_pages(owner_id,page_id,revision,graph,entity_revisions)
 SELECT id,id,1,jsonb_build_object('id',id,'name','fixture','quests','[]'::jsonb),'{}' FROM accounts;
 UPDATE owned_pages SET revision = revision + 1;
 BEGIN;
+INSERT INTO quest_completions(owner_id,page_id,quest_id,actor_id)
+SELECT owner_id,page_id,page_id,owner_id FROM owned_pages;
+INSERT INTO page_activity(event_id,owner_id,page_id,revision,actor_id,action,quest_id,target_id,xp)
+SELECT gen_random_uuid(),owner_id,page_id,revision,owner_id,'CLAIM',page_id,gen_random_uuid(),5 FROM owned_pages;
+UPDATE accounts SET cloud_xp=cloud_xp+5;
+SELECT * FROM page_activity LIMIT 0;
+DELETE FROM quest_completions;
 INSERT INTO page_links(owner_id,page_id,digest,role,expires_at)
 SELECT owner_id,page_id,'fixture','VIEWER',now()+interval '1 day' FROM owned_pages;
 INSERT INTO page_invites(id,owner_id,page_id,email,role)
@@ -90,7 +97,11 @@ status() { docker exec "$api" curl -s -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(status "$base/me" -H 'Authorization: Bearer invalid')" = 401 ]
 [ "$(status "$base/pages")" = 401 ]
 [ "$(status "$base/me/pages")" = 401 ]
+[ "$(status "$base/shared" -X POST)" = 401 ]
 [ "$(status "http://127.0.0.1:8093/account/index.html")" = 200 ]
+for asset in share.html share.js share.css; do
+  [ "$(status "http://127.0.0.1:8093/$asset")" = 401 ]
+done
 [ "$(status "http://127.0.0.1:8093/account/portal.js")" = 200 ]
 for asset in index.html portal.js; do
   content=$(docker exec "$api" curl -fs "http://127.0.0.1:8093/account/$asset")

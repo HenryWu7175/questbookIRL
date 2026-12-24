@@ -26,6 +26,9 @@ try {
         }
         $env:QUESTBOOK_TOTP_KEY = [IO.File]::ReadAllText($keyPath).Trim()
     }
+    # Remove previously generated viewer assets without cleaning desktop or release artifacts.
+    .\mvnw.cmd -B -ntp -pl backend clean
+    if ($LASTEXITCODE) { throw 'Stop the running backend before rebuilding.' }
     .\mvnw.cmd -B -ntp -pl backend -am package
     if ($LASTEXITCODE) { throw 'Backend build failed.' }
     docker compose up -d --wait postgres

@@ -37,6 +37,8 @@ class AccountIT {
 
     @DynamicPropertySource
     static void configure(DynamicPropertyRegistry props) {
+        props.add("QUESTBOOK_PROJECT_ID", () -> "test-project");
+        props.add("QUESTBOOK_API_KEY", () -> "fixture");
         props.add("QUESTBOOK_TOTP_KEY", () -> Base64.getEncoder().encodeToString(new byte[32]));
         props.add("spring.datasource.url", db::getJdbcUrl);
         props.add("spring.datasource.username", db::getUsername);
@@ -164,6 +166,26 @@ class AccountIT {
         var result = post("auth/confirm", jwt, attempt(code, true));
         assertEquals(HttpStatus.OK, result.getStatusCode());
         return exchange((String) result.getBody().get("code"));
+    }
+
+    @Test
+    void websiteServesOnlyTheAccountPortal() throws Exception {
+        String user = signedIn("desktop-only");
+        for (var path : List.of("/share.html", "/share.js", "/share.css")) {
+            assertEquals(401, http.getForEntity(path, String.class).getStatusCode().value());
+            var headers = new HttpHeaders();
+            headers.setBearerAuth(user);
+            assertEquals(
+                    403,
+                    http.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), String.class)
+                            .getStatusCode()
+                            .value());
+        }
+        for (var file : List.of("index.html", "portal.js", "portal.css")) {
+            var result = http.getForEntity("/account/" + file, String.class);
+            assertEquals(200, result.getStatusCode().value());
+            assertFalse(result.getBody().contains("questbook-login"));
+        }
     }
 
     @Test
@@ -429,8 +451,6 @@ class AccountIT {
 
     @Test
     void sharingRequiresConsentAndChecksEveryLinkRequest() throws Exception {
-        assertEquals(200, http.getForEntity("/share.html", String.class).getStatusCode().value());
-        assertEquals(200, http.getForEntity("/share.js", String.class).getStatusCode().value());
         String owner = signedIn("sharing-owner"),
                 member = signedIn("sharing-member"),
                 outsider = signedIn("sharing-other");
@@ -486,10 +506,10 @@ class AccountIT {
                 jdbc.queryForObject(
                         "SELECT digest FROM page_links WHERE page_id=?", String.class, id));
         assertEquals(
-                Role.VIEWER,
-                sharing(null, HttpMethod.POST, "shared", null, token, Snapshot.class)
-                        .getBody()
-                        .role());
+                401,
+                sharing(null, HttpMethod.POST, "shared", null, token, String.class)
+                        .getStatusCode()
+                        .value());
         assertEquals(
                 Role.EDITOR,
                 sharing(outsider, HttpMethod.POST, "shared", null, token, Snapshot.class)
@@ -530,7 +550,7 @@ class AccountIT {
         assertEquals(200, request(owner, HttpMethod.DELETE, page + "/link", null));
         assertEquals(
                 404,
-                sharing(null, HttpMethod.POST, "shared", null, next, String.class)
+                sharing(outsider, HttpMethod.POST, "shared", null, next, String.class)
                         .getStatusCode()
                         .value());
         String last =
@@ -540,7 +560,7 @@ class AccountIT {
         jdbc.update("UPDATE page_links SET expires_at=now() WHERE page_id=?", id);
         assertEquals(
                 404,
-                sharing(null, HttpMethod.POST, "shared", null, last, String.class)
+                sharing(outsider, HttpMethod.POST, "shared", null, last, String.class)
                         .getStatusCode()
                         .value());
         assertEquals(
@@ -572,7 +592,8 @@ class AccountIT {
                         .getBody()
                         .token();
         var preview =
-                sharing(null, HttpMethod.POST, "shared", null, active, Snapshot.class).getBody();
+                sharing(outsider, HttpMethod.POST, "shared", null, active, Snapshot.class)
+                        .getBody();
         assertNull(preview.page().quests().getFirst().assignedTo());
         var change = new Write(4L, new CloudPage(id, "Retitled", preview.page().quests()));
         assertEquals(
@@ -594,9 +615,269 @@ class AccountIT {
         assertEquals(404, accept(outsider, pending));
         assertEquals(
                 404,
-                sharing(null, HttpMethod.POST, "shared", null, active, String.class)
+                sharing(outsider, HttpMethod.POST, "shared", null, active, String.class)
                         .getStatusCode()
                         .value());
+    }
+
+    private int act(
+            String actor, String path, long revision, UUID quest, Action action, UUID target) {
+        return request(
+                actor,
+                HttpMethod.POST,
+                path + "/progress",
+                new Command(revision, quest, action, target));
+    }
+
+    private Snapshot saved(String session, String path) {
+        return pages(session, path, null, Snapshot.class).getBody();
+    }
+
+    /** A barrier makes independent HTTP requests compete for the same revision. */
+    private List<Integer> race(Callable<Integer> first, Callable<Integer> second) throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var left =
+                    pool.submit(
+                            () -> {
+                                barrier.await();
+                                return first.call();
+                            });
+            var right =
+                    pool.submit(
+                            () -> {
+                                barrier.await();
+                                return second.call();
+                            });
+            return List.of(left.get(), right.get());
+        }
+    }
+
+    private int pollStatus(String actor, String path, String version, String link) {
+        var headers = new HttpHeaders();
+        if (actor != null) headers.setBearerAuth(actor);
+        headers.set("X-QuestBook-Version", version);
+        if (link != null) headers.set("X-Page-Link", link);
+        return http.exchange(
+                        link == null ? "/api/v1/me/pages" + path : "/api/v1/shared",
+                        link == null ? HttpMethod.GET : HttpMethod.POST,
+                        new HttpEntity<>(headers),
+                        String.class)
+                .getStatusCode()
+                .value();
+    }
+
+    @Test
+    void guestCompletionDoesNotGrantUploaderXpAndLinkPollsCheckAuthorization() throws Exception {
+        String owner = signedIn("import-owner"), editor = signedIn("link-editor");
+        UUID id = UUID.randomUUID(), quest = UUID.randomUUID();
+        String path = "/" + id;
+        var node =
+                new Node(
+                        quest,
+                        "Guest",
+                        "",
+                        0.0,
+                        0.0,
+                        true,
+                        List.of(),
+                        List.of(),
+                        List.of(new Reward(UUID.randomUUID(), "Reward", false, 10)),
+                        null);
+        assertEquals(
+                200,
+                request(
+                        owner,
+                        HttpMethod.PUT,
+                        path,
+                        new Write(0L, new CloudPage(id, "Imported", List.of(node)))));
+        assertTrue(saved(owner, path).progress().mine().isEmpty());
+        assertEquals(403, act(owner, path, 1, quest, Action.CLAIM_ALL, null));
+        assertEquals(204, pollStatus(owner, path, "1:0:OWNER", null));
+        assertEquals(404, pollStatus(editor, path, "1:0:OWNER", null));
+        String link =
+                sharing(
+                                owner,
+                                HttpMethod.PUT,
+                                "me/pages" + path + "/link",
+                                new LinkRequest(Role.EDITOR, 1),
+                                null,
+                                Secret.class)
+                        .getBody()
+                        .token();
+        assertEquals(401, pollStatus(null, path, "1:0:VIEWER", link));
+        assertEquals(204, pollStatus(editor, path, "1:0:EDITOR", link));
+        String route = "me/pages" + path + "/progress";
+        var reopen = new Command(1L, quest, Action.REOPEN, null);
+        assertEquals(
+                401,
+                sharing(null, HttpMethod.POST, route, reopen, link, String.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                200,
+                sharing(editor, HttpMethod.POST, route, reopen, link, Snapshot.class)
+                        .getStatusCode()
+                        .value());
+        assertEquals(200, pollStatus(owner, path, "1:0:OWNER", null));
+        var complete = new Command(2L, quest, Action.COMPLETE, null);
+        assertEquals(
+                Set.of(quest),
+                sharing(editor, HttpMethod.POST, route, complete, link, Snapshot.class)
+                        .getBody()
+                        .progress()
+                        .mine());
+        assertEquals(403, act(owner, path, 3, quest, Action.CLAIM_ALL, null));
+        var claim = new Command(3L, quest, Action.CLAIM_ALL, null);
+        assertEquals(
+                10,
+                sharing(editor, HttpMethod.POST, route, claim, link, Snapshot.class)
+                        .getBody()
+                        .progress()
+                        .xp());
+        assertEquals(204, pollStatus(editor, path, "4:10:EDITOR", link));
+        assertEquals(200, request(owner, HttpMethod.DELETE, path + "/link", null));
+        assertEquals(404, pollStatus(editor, path, "4:10:EDITOR", link));
+        assertEquals(
+                404,
+                sharing(editor, HttpMethod.POST, route, claim, link, String.class)
+                        .getStatusCode()
+                        .value());
+    }
+
+    @Test
+    void concurrentCompletionAndClaimsHaveOneRecipient() throws Exception {
+        String owner = signedIn("progress-owner"), editor = signedIn("progress-editor");
+        UUID page = UUID.randomUUID(), quest = UUID.randomUUID(), reward = UUID.randomUUID();
+        String path = "/" + page;
+        var node =
+                new Node(
+                        quest,
+                        "Manual",
+                        "",
+                        1.0,
+                        1.0,
+                        false,
+                        List.of(),
+                        List.of(),
+                        List.of(
+                                new Reward(reward, "First", false, 20),
+                                new Reward(UUID.randomUUID(), "Second", false, 30)),
+                        accountId(owner));
+        var doc = new CloudPage(page, "Co-op", List.of(node));
+        assertEquals(200, request(owner, HttpMethod.PUT, path, new Write(0L, doc)));
+        assertEquals(200, accept(editor, invite(owner, editor, path, Role.EDITOR)));
+        var completed =
+                race(
+                        () -> act(owner, path, 2, quest, Action.COMPLETE, null),
+                        () -> act(editor, path, 2, quest, Action.COMPLETE, null));
+        assertEquals(List.of(200, 409), completed.stream().sorted().toList());
+        var winner = completed.getFirst() == 200 ? owner : editor;
+        var other = winner.equals(owner) ? editor : owner;
+        assertEquals(Set.of(quest), saved(winner, path).progress().mine());
+        assertTrue(saved(other, path).progress().mine().isEmpty());
+        assertEquals(403, act(other, path, 3, quest, Action.CLAIM, reward));
+        assertEquals(200, act(other, path, 3, quest, Action.REOPEN, null));
+        assertTrue(saved(winner, path).progress().completedBy().isEmpty());
+        assertEquals(200, act(other, path, 4, quest, Action.COMPLETE, null));
+        assertEquals(403, act(winner, path, 5, quest, Action.CLAIM_ALL, null));
+        var results =
+                race(
+                        () -> act(other, path, 5, quest, Action.CLAIM, reward),
+                        () -> act(other, path, 5, quest, Action.CLAIM, reward));
+        assertEquals(List.of(200, 409), results.stream().sorted().toList());
+        assertEquals(20, saved(other, path).progress().xp());
+        assertEquals(403, act(owner, path, 6, quest, Action.REOPEN, null));
+        assertEquals(400, request(owner, HttpMethod.PUT, path, new Write(6L, doc)));
+        assertEquals(
+                400,
+                request(
+                        owner,
+                        HttpMethod.PUT,
+                        path,
+                        new Write(6L, new CloudPage(page, "Erase", List.of()))));
+        assertEquals(200, act(other, path, 6, quest, Action.CLAIM_ALL, null));
+        assertEquals(409, act(other, path, 7, quest, Action.CLAIM_ALL, null));
+        assertEquals(50, saved(other, path).progress().xp());
+        assertEquals(0, saved(winner, path).progress().xp());
+        assertEquals(
+                2,
+                saved(owner, path).progress().recent().stream()
+                        .filter(e -> e.action().equals("CLAIM"))
+                        .count());
+        assertEquals(
+                200,
+                request(
+                        owner,
+                        HttpMethod.PUT,
+                        path + "/owner",
+                        new Transfer(7L, accountId(editor))));
+        assertEquals(Set.of(quest), saved(other, path).progress().mine());
+        assertEquals(403, act(editor, path, 8, quest, Action.REOPEN, null));
+    }
+
+    @Test
+    void lastTaskDeterminesRecipientAndPrerequisitesAndRolesAreEnforced() throws Exception {
+        String owner = signedIn("tasks-owner"), editor = signedIn("tasks-editor");
+        UUID page = UUID.randomUUID(),
+                root = UUID.randomUUID(),
+                quest = UUID.randomUUID(),
+                a = UUID.randomUUID(),
+                b = UUID.randomUUID();
+        String path = "/" + page;
+        var first =
+                new Node(root, "Start", "", 0.0, 0.0, false, List.of(), List.of(), List.of(), null);
+        var tasks =
+                new Node(
+                        quest,
+                        "Team",
+                        "",
+                        2.0,
+                        3.0,
+                        false,
+                        List.of(root),
+                        List.of(new Task(a, "A", false), new Task(b, "B", false)),
+                        List.of(new Reward(UUID.randomUUID(), "Finish", false, 100)),
+                        accountId(owner));
+        assertEquals(
+                200,
+                request(
+                        owner,
+                        HttpMethod.PUT,
+                        path,
+                        new Write(0L, new CloudPage(page, "Team", List.of(first, tasks)))));
+        assertEquals(200, accept(editor, invite(owner, editor, path, Role.VIEWER)));
+        assertEquals(401, act(null, path, 2, root, Action.COMPLETE, null));
+        assertEquals(403, act(editor, path, 2, root, Action.COMPLETE, null));
+        String member = path + "/members/" + accountId(editor);
+        assertEquals(200, request(owner, HttpMethod.PUT, member, new Grant(2L, Role.COMMENTER)));
+        assertEquals(403, act(editor, path, 3, root, Action.COMPLETE, null));
+        assertEquals(200, request(owner, HttpMethod.PUT, member, new Grant(3L, Role.EDITOR)));
+        assertEquals(403, act(editor, path, 4, quest, Action.CHECK, a));
+        assertEquals(200, act(owner, path, 4, root, Action.COMPLETE, null));
+        assertTrue(saved(editor, path).page().quests().getFirst().manual());
+        assertEquals(200, act(owner, path, 5, quest, Action.CHECK, a));
+        assertEquals(200, act(editor, path, 6, quest, Action.CHECK, b));
+        assertEquals(Set.of(quest), saved(editor, path).progress().mine());
+        assertEquals(403, act(owner, path, 7, quest, Action.CLAIM_ALL, null));
+        var outcome =
+                race(
+                        () -> act(editor, path, 7, quest, Action.CLAIM_ALL, null),
+                        () -> act(owner, path, 7, quest, Action.UNCHECK, a));
+        assertEquals(List.of(200, 409), outcome.stream().sorted().toList());
+        long revision = 8;
+        if (outcome.getFirst() != 200) {
+            assertEquals(0, saved(editor, path).progress().xp());
+            assertEquals(200, act(editor, path, 8, quest, Action.CHECK, a));
+            assertEquals(200, act(editor, path, 9, quest, Action.CLAIM_ALL, null));
+            revision = 10;
+        }
+        assertEquals(403, act(owner, path, revision, quest, Action.UNCHECK, b));
+        assertEquals(100, saved(editor, path).progress().xp());
+        assertEquals(0, saved(owner, path).progress().xp());
+        assertEquals(
+                200, request(owner, HttpMethod.DELETE, member + "?revision=" + revision, null));
+        assertEquals(404, act(editor, path, revision, quest, Action.CLAIM_ALL, null));
     }
 
     @Test
