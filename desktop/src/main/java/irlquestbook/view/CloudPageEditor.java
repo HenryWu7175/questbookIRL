@@ -4,12 +4,17 @@ import irlquestbook.model.*;
 import irlquestbook.service.CloudPages;
 import irlquestbook.service.DesktopSettings;
 import irlquestbook.shared.CloudPage;
+import irlquestbook.shared.CloudPage.Operation;
+import irlquestbook.shared.PageDelta;
 
 import javafx.geometry.*;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.input.*;
 import javafx.scene.layout.*;
 import javafx.stage.*;
+
+import org.kordamp.ikonli.feather.Feather;
 
 import java.util.*;
 
@@ -20,6 +25,14 @@ final class CloudPageEditor extends Stage {
     private boolean editing;
     private final DesktopSettings settings;
     private boolean polling, disposed;
+
+    // Only server operation IDs belong here. Local QuestBook snapshots never cross users.
+    private record Entry(UUID id, long revision, UUID quest) {}
+
+    private final Deque<Entry> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
+    private final Button reload = new Button("Discard draft and reload");
+    private CloudPage.Snapshot conflicting;
+
     private final javafx.animation.Timeline timer =
             new javafx.animation.Timeline(
                     new javafx.animation.KeyFrame(javafx.util.Duration.seconds(6), e -> poll()));
@@ -33,6 +46,7 @@ final class CloudPageEditor extends Stage {
     private final BorderPane layout = new BorderPane();
     private final Map<UUID, UUID> assignments = new HashMap<>();
     private final Label status = new Label();
+    private final Button comments = new Button("Comments");
 
     CloudPageEditor(
             Window parent,
@@ -63,13 +77,42 @@ final class CloudPageEditor extends Stage {
         setOnShown(e -> timer.play());
         status.setWrapText(true);
         status.setPadding(new Insets(8, 14, 8, 14));
-        layout.setBottom(status);
+        reload.setVisible(false);
+        reload.managedProperty().bind(reload.visibleProperty());
+        reload.setOnAction(e -> discard());
+        comments.managedProperty().bind(comments.visibleProperty());
+        comments.setOnAction(
+                e -> {
+                    layout.setDisable(true);
+                    new CommentDialog(this, pages, saved, null, link).showAndWait();
+                    layout.setDisable(false);
+                    poll();
+                });
+        HBox bottom = new HBox(8, status, reload, comments);
+        bottom.setPadding(new Insets(4, 12, 4, 0));
+        HBox.setHgrow(status, Priority.ALWAYS);
+        bottom.setAlignment(Pos.CENTER_LEFT);
+        layout.setBottom(bottom);
         layout.getStyleClass().add("page");
         root.getChildren().add(layout);
         var scene = new Scene(root, 960, 650);
         scene.getStylesheets().add(getClass().getResource("/style.css").toExternalForm());
         setScene(scene);
-        setMinWidth(740);
+        scene.addEventFilter(
+                KeyEvent.KEY_PRESSED,
+                e -> {
+                    if (!editing
+                            || !saved.collaboration()
+                            || layout.isDisabled()
+                            || !e.isShortcutDown()
+                            || scene.getFocusOwner() instanceof TextInputControl) return;
+                    if (e.getCode() == KeyCode.Z
+                            || (e.getCode() == KeyCode.Y && e.isControlDown())) {
+                        replay(e.getCode() == KeyCode.Y || e.isShiftDown());
+                        e.consume();
+                    }
+                });
+        setMinWidth(900);
         setMinHeight(480);
         setOnCloseRequest(
                 event -> {
@@ -93,11 +136,30 @@ final class CloudPageEditor extends Stage {
 
     /** Replace a clean draft only. Preserve camera position across page revisions. */
     private void install(CloudPage.Snapshot snapshot, boolean edit) {
+        install(snapshot, edit, snapshot.page());
+    }
+
+    /** Keep the server baseline separate from a draft rebased onto a newer revision. */
+    private void install(CloudPage.Snapshot snapshot, boolean edit, CloudPage draft) {
+        conflicting = null;
+        reload.setVisible(false);
+        if (snapshot.progress() != null) {
+            // A remote claim also invalidates earlier completion entries, but never map moves.
+            var locked = new HashSet<UUID>();
+            for (var node : snapshot.page().quests())
+                if (node.rewards().stream().anyMatch(CloudPage.Reward::claimed))
+                    locked.add(node.id());
+            undo.removeIf(entry -> locked.contains(entry.quest()));
+            redo.removeIf(entry -> locked.contains(entry.quest()));
+        }
+        undo.removeIf(entry -> entry.revision() <= snapshot.revision() - 100);
+        redo.removeIf(entry -> entry.revision() <= snapshot.revision() - 100);
         PageView previous = canvas;
         editable = snapshot.role() != null && snapshot.role().canEdit();
         editing = edit && editable;
         saved = snapshot;
-        book = CloudPages.draft(snapshot.page());
+        updateComments(snapshot);
+        book = CloudPages.draft(draft);
         page = book.getPages().getFirst();
         assignments.clear();
         for (var quest : page.getQuests())
@@ -105,7 +167,7 @@ final class CloudPageEditor extends Stage {
                     editable
                             && saved.progress() != null
                             && saved.progress().mine().contains(quest.getId()));
-        for (var quest : snapshot.page().quests())
+        for (var quest : draft.quests())
             if (quest.assignedTo() != null) assignments.put(quest.id(), quest.assignedTo());
         book.setEditMode(editing);
         canvas = new PageView(page, book, this::details, true);
@@ -124,7 +186,27 @@ final class CloudPageEditor extends Stage {
             Button save = new Button("Save changes");
             save.getStyleClass().addAll("profile-action", "profile-primary", "clickable");
             save.setOnAction(event -> save());
-            controls.getChildren().addAll(name, new ToolbarView(book, null), save);
+            name.setPrefColumnCount(8);
+            name.setMinWidth(64);
+            var tools = new ToolbarView(book, null);
+            if (saved.collaboration()) {
+                var back =
+                        ToolbarView.historyButton(
+                                "Undo saved change",
+                                "Ctrl/Cmd+Z",
+                                Feather.CORNER_UP_LEFT,
+                                () -> replay(false));
+                var forward =
+                        ToolbarView.historyButton(
+                                "Redo saved change",
+                                "Ctrl/Cmd+Shift+Z",
+                                Feather.CORNER_UP_RIGHT,
+                                () -> replay(true));
+                back.setDisable(undo.isEmpty());
+                forward.setDisable(redo.isEmpty());
+                tools.getChildren().addAll(back, forward);
+            }
+            controls.getChildren().addAll(name, tools, save);
         } else {
             Label title = new Label(page.getName());
             title.getStyleClass().add("profile-label");
@@ -167,6 +249,15 @@ final class CloudPageEditor extends Stage {
                                         : " · Read only."));
     }
 
+    /** A missing count means the server predates discussions. Guests never open this editor. */
+    private void updateComments(CloudPage.Snapshot snapshot) {
+        Integer count = snapshot.progress() == null ? null : snapshot.progress().unreadComments();
+        comments.setVisible(count != null);
+        comments.setText(count == null || count == 0 ? "Comments" : "Comments (" + count + ")");
+        comments.getStyleClass().remove("comment-badge");
+        if (count != null && count > 0) comments.getStyleClass().add("comment-badge");
+    }
+
     private boolean dirty() {
         return editing && !saved.page().equals(snapshot());
     }
@@ -176,20 +267,57 @@ final class CloudPageEditor extends Stage {
         if (polling || disposed || layout.isDisabled() || !isShowing()) return;
         polling = true;
         var initial = saved;
-        java.util.function.Consumer<CloudPage.Snapshot> done =
-                next -> {
+        java.util.function.Consumer<CloudPage.Changes> done =
+                feed -> {
+                    var next = feed.snapshot();
                     polling = false;
                     if (disposed || saved != initial || layout.isDisabled()) return;
+                    if (next == saved) return;
+                    updateComments(next);
+                    // New unread counts alone must not rebuild the canvas or interrupt a drag.
                     if (next.role() == saved.role()
                             && next.revision() == saved.revision()
-                            && Objects.equals(next.progress(), saved.progress())) return;
-                    if (dirty() && next.role() == saved.role()) {
-                        status.setText(
-                                "A newer version is available. Your draft is unchanged. Reopen to"
-                                        + " reload.");
+                            && next.progress() != null
+                            && saved.progress() != null
+                            && next.progress().xp() == saved.progress().xp()) {
+                        saved = next;
+                        return;
+                    }
+                    if (dirty() && next.role().canEdit()) {
+                        try {
+                            var merged =
+                                    PageDelta.between(saved.page(), snapshot()).apply(next.page());
+                            install(next, true, merged);
+                            status.setText(
+                                    "Updated to revision "
+                                            + next.revision()
+                                            + ". Review your merged draft before saving.");
+                        } catch (PageDelta.Conflict conflict) {
+                            conflicting = next;
+                            reload.setVisible(true);
+                            status.setText(
+                                    "Conflicting edits at revision "
+                                            + next.revision()
+                                            + ". Your draft is intact. Revert the overlapping edit"
+                                            + " or reload.");
+                        }
                         return;
                     }
                     install(next, editing);
+                    if (feed.reset())
+                        status.setText(
+                                "Refreshed from the full page at revision "
+                                        + next.revision()
+                                        + ".");
+                    else if (!feed.changes().isEmpty())
+                        status.setText(
+                                "Revision "
+                                        + next.revision()
+                                        + " - "
+                                        + feed.changes().size()
+                                        + " new changes - "
+                                        + next.progress().xp()
+                                        + " cloud XP");
                 };
         java.util.function.Consumer<String> failed =
                 message -> {
@@ -199,15 +327,94 @@ final class CloudPageEditor extends Stage {
                     if (message.startsWith("Page unavailable")
                             || message.startsWith("Session expired")) hide();
                 };
-        pages.poll(initial, link, done, failed);
+        pages.changes(initial, link, done, failed);
     }
 
     private CloudPage snapshot() {
         return CloudPages.capture(page, assignments);
     }
 
+    private void discard() {
+        if (conflicting == null) return;
+        var dialog =
+                new Alert(
+                        Alert.AlertType.CONFIRMATION,
+                        "Discard all unsaved edits and load the latest revision?",
+                        ButtonType.CANCEL,
+                        ButtonType.OK);
+        dialog.initOwner(this);
+        layout.setDisable(true);
+        boolean confirmed = dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
+        layout.setDisable(false);
+        if (confirmed && conflicting != null) install(conflicting, true);
+    }
+
+    /**
+     * Undo and redo always target this window's last successful operation of the requested kind.
+     */
+    private void replay(boolean forward) {
+        if (!editable || !editing || layout.isDisabled()) return;
+        var source = forward ? redo : undo;
+        if (source.isEmpty()) return;
+        if (dirty()) {
+            status.setText("Save your draft before undoing a shared change.");
+            return;
+        }
+        submit(
+                new Operation(UUID.randomUUID(), saved.revision(), null, null, source.peek().id()),
+                forward);
+    }
+
+    private void submit(Operation op, boolean forward) {
+        layout.setDisable(true);
+        status.setText("Saving changes...");
+        pages.operate(
+                saved.page().id(),
+                op,
+                link,
+                updated -> {
+                    if (disposed) return;
+                    layout.setDisable(false);
+                    var entry =
+                            new Entry(
+                                    op.id(),
+                                    op.expectedRevision() + 1,
+                                    op.progress() == null ? null : op.progress().questId());
+                    if (op.inverseOf() != null) {
+                        var previous = (forward ? redo : undo).pop();
+                        (forward ? undo : redo)
+                                .push(new Entry(entry.id(), entry.revision(), previous.quest()));
+                    } else {
+                        redo.clear();
+                        if (op.progress() == null
+                                || (op.progress().action() != CloudPage.Action.CLAIM
+                                        && op.progress().action() != CloudPage.Action.CLAIM_ALL))
+                            undo.push(entry);
+                        else undo.removeIf(e -> entry.quest().equals(e.quest()));
+                    }
+                    install(updated, editing);
+                    status.setText("Saved revision " + updated.revision() + ".");
+                },
+                message -> {
+                    if (disposed) return;
+                    layout.setDisable(false);
+                    status.setText(message);
+                    poll();
+                });
+    }
+
     private void save() {
-        if (!editable) return;
+        if (!editable || !dirty()) return;
+        if (conflicting != null) {
+            poll();
+            return;
+        }
+        if (saved.collaboration()) {
+            submit(
+                    new Operation(UUID.randomUUID(), saved.revision(), snapshot(), null, null),
+                    false);
+            return;
+        }
         layout.setDisable(true);
         status.setText("Saving…");
         java.util.function.Consumer<CloudPage.Snapshot> done =
@@ -260,12 +467,22 @@ final class CloudPageEditor extends Stage {
                         .orElseThrow();
         layout.setDisable(true);
         var dialog = new CloudProgressDialog(this, saved, node, quest, editable);
+        if (comments.isVisible())
+            dialog.addComments(
+                    parent -> new CommentDialog(parent, pages, saved, node, link).showAndWait());
         var command = dialog.showAndWait();
         if (command.isEmpty()) {
             layout.setDisable(false);
+            poll();
             return;
         }
         status.setText("Saving progress…");
+        if (saved.collaboration()) {
+            submit(
+                    new Operation(UUID.randomUUID(), saved.revision(), null, command.get(), null),
+                    false);
+            return;
+        }
         pages.progress(
                 saved.page().id(),
                 command.get(),

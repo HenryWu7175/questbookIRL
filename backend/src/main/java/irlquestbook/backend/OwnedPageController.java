@@ -10,6 +10,7 @@ import irlquestbook.shared.CloudPage;
 import irlquestbook.shared.CloudPage.*;
 import irlquestbook.shared.Limits;
 import irlquestbook.shared.PageAccess.Role;
+import irlquestbook.shared.PageDelta;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -32,12 +33,15 @@ class OwnedPageController {
 
     private final PagePermissions permissions;
     private final CloudProgress progress;
+    private final PageOperations operations;
 
     OwnedPageController(
             JdbcTemplate db,
             ObjectMapper json,
             PagePermissions permissions,
-            CloudProgress progress) {
+            CloudProgress progress,
+            PageOperations operations) {
+        this.operations = operations;
         this.progress = progress;
         this.permissions = permissions;
         this.db = db;
@@ -48,7 +52,7 @@ class OwnedPageController {
     List<Summary> list(@AuthenticationPrincipal OAuth2AuthenticatedPrincipal user) {
         return db.query(
                 """
-SELECT page_id,graph->>'name',revision,jsonb_array_length(graph->'quests'),role,pinned,position
+SELECT page_id,graph->>'name',revision,jsonb_array_length(graph->'quests'),role,pinned,position,unread_comments(owner_id,page_id,account_id)
 FROM owned_pages JOIN page_access USING(owner_id,page_id) WHERE account_id=?
 ORDER BY pinned DESC,position,updated_at DESC,page_id
 """,
@@ -60,7 +64,8 @@ ORDER BY pinned DESC,position,updated_at DESC,page_id
                                 row.getInt(4),
                                 Role.valueOf(row.getString(5)),
                                 row.getBoolean(6),
-                                row.getInt(7)),
+                                row.getInt(7),
+                                row.getInt(8)),
                 UUID.fromString(user.getName()));
     }
 
@@ -84,7 +89,7 @@ ORDER BY pinned DESC,position,updated_at DESC,page_id
                 db
                         .query(
                                 """
-SELECT revision,role,coalesce((SELECT cloud_xp FROM accounts WHERE id=?),0)
+SELECT revision,role,coalesce((SELECT cloud_xp FROM accounts WHERE id=?),0),unread_comments(owner_id,page_id,?)
 FROM owned_pages JOIN page_access USING(owner_id,page_id) WHERE account_id=? AND page_id=?
 """,
                                 (row, n) ->
@@ -94,7 +99,11 @@ FROM owned_pages JOIN page_access USING(owner_id,page_id) WHERE account_id=? AND
                                                 + ":"
                                                 + (linkRole == null
                                                         ? row.getString(2)
-                                                        : linkRole.name()),
+                                                        : linkRole.name())
+                                                + (known.chars().filter(c -> c == ':').count() == 3
+                                                        ? ":" + row.getInt(4)
+                                                        : ""),
+                                actor,
                                 actor,
                                 library,
                                 id)
@@ -174,7 +183,7 @@ WHERE account_id=? AND page_id=?
     }
 
     /** Bound chunked and fixed-size uploads alike, before materializing the graph. */
-    private Write parse(HttpServletRequest request) throws IOException {
+    private <T> T parse(HttpServletRequest request, Class<T> type) throws IOException {
         byte[] bytes = request.getInputStream().readNBytes(Limits.MAX_BYTES + 1);
         if (bytes.length > Limits.MAX_BYTES)
             throw new Rejection(
@@ -182,7 +191,7 @@ WHERE account_id=? AND page_id=?
                     "PAGE_TOO_LARGE",
                     "Cloud pages are limited to 5 MB.");
         try {
-            return json.readValue(bytes, Write.class);
+            return json.readValue(bytes, type);
         } catch (JsonProcessingException error) {
             throw invalid("Invalid cloud page document.");
         }
@@ -195,7 +204,7 @@ WHERE account_id=? AND page_id=?
             @PathVariable("id") UUID id,
             HttpServletRequest request)
             throws IOException {
-        Write write = parse(request);
+        Write write = parse(request, Write.class);
         if (write == null
                 || write.page() == null
                 || !id.equals(write.page().id())
@@ -238,9 +247,32 @@ WHERE account_id=? AND page_id=?
         return find(actor, id, true).orElseThrow(ApiErrors::missing);
     }
 
-    /**
-     * Authenticate again and serialize completion, credit and graph changes with all page edits.
-     */
+    private Snapshot current(PagePermissions.Resolved access, UUID actor, UUID id) {
+        return access.link() == null
+                ? find(actor, id, true).orElseThrow(ApiErrors::missing)
+                : linked(access.link(), actor);
+    }
+
+    @GetMapping("/{id}/changes")
+    @Transactional
+    ResponseEntity<Changes> changes(
+            @AuthenticationPrincipal OAuth2AuthenticatedPrincipal user,
+            @PathVariable("id") UUID id,
+            @RequestParam("after") long after,
+            @RequestHeader(value = "X-Page-Link", required = false) String token,
+            @RequestHeader(value = "X-QuestBook-Version", required = false) String known) {
+        if (after < 0) throw invalid("Supply a nonnegative revision.");
+        UUID actor = UUID.fromString(user.getName());
+        var access = permissions.resolve(actor, id, token);
+        if (known != null
+                && known.startsWith(after + ":")
+                && unchanged(access.owner(), id, actor, access.role(), known))
+            return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(
+                operations.changes(access.owner(), actor, current(access, actor, id), after));
+    }
+
+    /** Legacy progress clients retain strict revision checks and generate a feed gap. */
     @PostMapping("/{id}/progress")
     @Transactional(rollbackFor = IOException.class)
     Snapshot progress(
@@ -250,19 +282,69 @@ WHERE account_id=? AND page_id=?
             @RequestBody Command command)
             throws IOException {
         UUID actor = UUID.fromString(user.getName());
-        var link = token == null ? null : permissions.link(token);
-        UUID owner;
-        if (link != null) {
-            if (!id.equals(link.id())) throw missing();
-            if (!link.role().canEdit()) throw PagePermissions.forbidden();
-            owner = link.owner();
-        } else {
-            var access = permissions.require(actor, id);
-            if (!access.role().canEdit()) throw PagePermissions.forbidden();
-            owner = access.owner();
-        }
+        var access = permissions.resolve(actor, id, token);
+        if (!access.role().canEdit()) throw PagePermissions.forbidden();
+        var prior = find(access.owner(), id).orElseThrow(ApiErrors::missing);
+        var next = progress.apply(access.owner(), actor, prior, command);
+        persist(
+                id,
+                access.owner(),
+                actor,
+                permissions.editors(access.owner(), id),
+                new Write(prior.revision(), next),
+                prior,
+                true);
+        return current(access, actor, id);
+    }
+
+    /** Commit one command and its receipt atomically. Only the server constructs inverse edits. */
+    @PostMapping(value = "/{id}/operations", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Transactional(rollbackFor = IOException.class)
+    Snapshot operate(
+            @AuthenticationPrincipal OAuth2AuthenticatedPrincipal user,
+            @PathVariable("id") UUID id,
+            HttpServletRequest request)
+            throws IOException {
+        var op = parse(request, Operation.class);
+        if (op == null
+                || op.id() == null
+                || op.expectedRevision() == null
+                || op.expectedRevision() < 1
+                || (op.page() == null ? 0 : 1)
+                                + (op.progress() == null ? 0 : 1)
+                                + (op.inverseOf() == null ? 0 : 1)
+                        != 1) throw invalid("Supply one operation, ID and revision.");
+        UUID actor = UUID.fromString(user.getName());
+        var access = permissions.resolve(actor, id, request.getHeader("X-Page-Link"));
+        if (!access.role().canEdit()) throw PagePermissions.forbidden();
+        UUID owner = access.owner();
+        String digest = Authenticator.digest(json.writeValueAsString(op));
+        if (operations.replay(owner, id, actor, op, digest)) return current(access, actor, id);
         var prior = find(owner, id).orElseThrow(ApiErrors::missing);
-        CloudPage next = progress.apply(owner, actor, prior, command);
+        PageValidation.revision(op.expectedRevision(), prior.revision());
+        var next = op.page();
+        var command = op.progress();
+        if (op.inverseOf() != null) {
+            var inverse = operations.inverse(owner, id, actor, op.inverseOf(), prior.revision());
+            command = inverse.progress();
+            if (inverse.edit() != null) {
+                try {
+                    next = inverse.edit().apply(prior.page());
+                } catch (PageDelta.Conflict conflict) {
+                    throw stale();
+                }
+            }
+        }
+        if (command != null) next = progress.apply(owner, actor, prior, command);
+        if (!id.equals(next.id())) throw invalid("Page ID mismatch.");
+        if (access.link() != null && command == null) {
+            if (op.page() != null) CloudGraph.index(next, Set.of());
+            var assigned = new HashMap<UUID, UUID>();
+            for (var q : prior.page().quests())
+                if (q.assignedTo() != null) assigned.put(q.id(), q.assignedTo());
+            next = assignments(next, assigned);
+        }
+        if (prior.page().equals(next)) throw stale();
         persist(
                 id,
                 owner,
@@ -270,10 +352,9 @@ WHERE account_id=? AND page_id=?
                 permissions.editors(owner, id),
                 new Write(prior.revision(), next),
                 prior,
-                true);
-        return link == null
-                ? find(actor, id, true).orElseThrow(ApiErrors::missing)
-                : linked(link, actor);
+                command != null);
+        operations.record(owner, actor, op, digest, prior, next, command);
+        return current(access, actor, id);
     }
 
     private void persist(

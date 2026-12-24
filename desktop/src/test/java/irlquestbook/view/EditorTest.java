@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import irlquestbook.model.*;
 import irlquestbook.service.*;
 import irlquestbook.shared.CloudPage;
+import irlquestbook.shared.Discussion;
 import irlquestbook.shared.Limits;
 import irlquestbook.shared.PageAccess;
 import irlquestbook.shared.Profile;
@@ -30,6 +31,52 @@ import java.util.concurrent.*;
 /** Exercises real JavaFX scene nodes without showing windows. Requires a desktop toolkit. */
 @EnabledOnOs(OS.WINDOWS)
 class EditorTest {
+    @Test
+    void discussionShowsPlainTextAndRespectsModerationControls() throws Exception {
+        onFx(
+                () -> {
+                    var doc =
+                            CloudPages.capture(
+                                    QuestBook.starterBook().getPages().getFirst(),
+                                    java.util.Map.of());
+                    var parent = new Stage();
+                    parent.setScene(new Scene(new StackPane()));
+                    var snapshot =
+                            new CloudPage.Snapshot(
+                                    1L, java.util.Map.of(), doc, PageAccess.Role.VIEWER);
+                    var dialog = new CommentDialog(parent, null, snapshot, null, null);
+                    var root = (VBox) dialog.getDialogPane().getContent();
+                    var cards = (VBox) ((ScrollPane) root.getChildren().get(2)).getContent();
+                    for (boolean allowed : new boolean[] {false, true}) {
+                        var text = "<b>Plain_text</b>";
+                        var item =
+                                new Discussion.Comment(
+                                        java.util.UUID.randomUUID(),
+                                        1L,
+                                        doc.quests().getFirst().id(),
+                                        "Writer",
+                                        text,
+                                        "2026-12-24T00:00:00Z",
+                                        false,
+                                        true,
+                                        allowed);
+                        dialog.display(
+                                new Discussion.Batch(java.util.List.of(item), false, allowed));
+                        assertEquals(allowed, root.getChildren().getLast().isVisible());
+                        assertEquals(
+                                allowed,
+                                cards.lookupAll(".button").stream()
+                                        .anyMatch(
+                                                n ->
+                                                        n instanceof Button btn
+                                                                && btn.getText().equals("Delete")));
+                        assertEquals(text, ((Label) cards.lookup(".comment-body")).getText());
+                        assertNotNull(cards.lookup(".comment-badge"));
+                    }
+                    return null;
+                });
+    }
+
     @Test
     void cloudProgressShowsOnlyTheRecipientsClaims() throws Exception {
         onFx(
@@ -113,6 +160,67 @@ class EditorTest {
                                     .orElseThrow()
                                     .fire();
                             assertEquals(CloudPage.Action.CLAIM_ALL, dialog.getResult().action());
+                        }
+                    }
+                    return null;
+                });
+    }
+
+    @Test
+    void collaborativeHistoryOnlyAppearsWhenEditingWithWriteAccess(@TempDir Path dir)
+            throws Exception {
+        onFx(
+                () -> {
+                    var doc =
+                            CloudPages.capture(
+                                    QuestBook.starterBook().getPages().getFirst(),
+                                    java.util.Map.of());
+                    var parent = new Stage();
+                    parent.setScene(new Scene(new StackPane()));
+                    for (var role : PageAccess.Role.values()) {
+                        var progress =
+                                new CloudPage.Progress(
+                                        java.util.Set.of(),
+                                        java.util.Map.of(),
+                                        0,
+                                        java.util.List.of());
+                        var window =
+                                new CloudPageEditor(
+                                        parent,
+                                        java.util.UUID.randomUUID(),
+                                        null,
+                                        new CloudPage.Snapshot(
+                                                1L, java.util.Map.of(), doc, role, progress, true),
+                                        new DesktopSettings(dir.resolve("settings.properties")));
+                        try {
+                            var root = window.getScene().getRoot();
+                            var edit =
+                                    root.lookupAll(".button").stream()
+                                            .filter(
+                                                    n ->
+                                                            n instanceof Button b
+                                                                    && "Edit map"
+                                                                            .equals(b.getText()))
+                                            .findFirst();
+                            assertEquals(role.canEdit(), edit.isPresent());
+                            edit.ifPresent(n -> ((Button) n).fire());
+                            var controls =
+                                    root.lookupAll(".button").stream()
+                                            .filter(
+                                                    n ->
+                                                            "Undo saved change"
+                                                                            .equals(
+                                                                                    n
+                                                                                            .getAccessibleText())
+                                                                    || "Redo saved change"
+                                                                            .equals(
+                                                                                    n
+                                                                                            .getAccessibleText()))
+                                            .toList();
+                            assertEquals(role.canEdit() ? 2 : 0, controls.size());
+                            assertTrue(controls.stream().allMatch(Node::isDisabled));
+                        } finally {
+                            window.dispose();
                         }
                     }
                     return null;

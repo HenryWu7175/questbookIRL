@@ -53,7 +53,7 @@ The API binds to `127.0.0.1:8080`. **Use the local profile only on a trusted dev
 
 Set `expectedVersion` to the revision of the resource being changed. Adding a quest advances the page revision. Moving a quest advances both revisions. Retry an identical move with its original operation ID to receive the original receipt. A different move requires a fresh UUID. The server rejects stale writes with HTTP 409. Reload the page before deciding whether to retry. Error responses use `code` and `message`.
 
-PostgreSQL 16 runs under [Compose](compose.yaml). Flyway applies [versioned migrations](backend/src/main/resources/db/migration) at local startup and through a dedicated job in staging. V1 creates pages and quests. V2 preserves their IDs and content, initializes revisions and adds move receipts. V3 maps issuer and subject to account IDs. V4 adds encrypted authenticator enrollment, profiles, one-time handoffs and revocable sessions. Add a new migration for future schema changes. Keep this migration history separate from the desktop JSON version.
+PostgreSQL 16 runs under [Compose](compose.yaml). Flyway applies [versioned migrations](backend/src/main/resources/db/migration) at local startup and through a dedicated job in staging. V1 creates pages and quests. V2 preserves their IDs and content, initializes revisions and adds move receipts. V3 maps issuer and subject to account IDs. V4 adds encrypted authenticator enrollment, profiles, one-time handoffs and revocable sessions. V5 through V8 add cloud pages, access rules, sharing and cooperative progress. V9 adds the operation log for collaborative editing. V10 adds page comments and per-account read receipts. Add a new migration for future schema changes. Keep this migration history separate from the desktop JSON version.
 
 With Docker running, use `mvn -pl backend -am -Pintegration verify` for a disposable PostgreSQL integration suite, or `mvn -Pintegration verify` for the entire project. The normal desktop build and unit tests do not require Docker. Linux CI runs the integration profile.
 
@@ -83,11 +83,26 @@ Uploads start private. Repeating an upload keeps one copy. **Pin** moves a page 
 
 | Role | Available actions |
 |---|---|
-| Owner | Edit the page, update progress and manage invitations, roles and links. Transfer ownership or delete through the API. |
-| Editor | Edit the map, quests, assignments and progress |
-| Commenter or Viewer | Browse the map and inspect quest details in read-only mode |
+| Owner | Edit the page, update progress, post and moderate comments, and manage invitations, roles and links. Transfer ownership or delete through the API. |
+| Editor | Edit the map, quests, assignments and progress. Post and remove their own comments. |
+| Commenter | Browse the map, read discussions, post and remove their own comments |
+| Viewer | Browse the map, inspect quests and read comments |
 
-Choose **Open** to track progress. On desktop, use **Edit map** to change the layout, edit quests or select **Assigned to me**. **Save changes** publishes the draft. Switch back with **Progress**. If another editor updates the page, unsaved edits stay in the draft. Reopen and reapply them to the newer revision. There is no automatic merge.
+Choose **Open** to track progress. On desktop, use **Edit map** to change the layout, edit quests or select **Assigned to me**. **Save changes** publishes the draft. Switch back with **Progress**. On servers supporting collaboration, the editor checks for changes every six seconds. A move and another person?s completion can merge into one draft. Review the merged draft and save it. If two people change the same field, revert the overlapping change or choose **Discard draft and reload**. Reloading discards all unsaved edits after confirmation.
+
+### Comments and notifications
+
+Open **Comments** at the bottom of a cloud page to see the latest page and quest discussions together. Post there to comment on the whole page. For a specific quest, switch to **Progress**, select the quest and choose **Quest comments**. A comment can contain up to 2,000 characters of plain text. The author's display name and posting time appear with the comment. People with a valid page link can read discussions, so keep sensitive details out of them.
+
+**Cloud pages** and the open page show unread counts for your account. Choose **Mark shown as read** to clear the notifications for the displayed batch of up to 30 comments. Use **Older** and **Newer** to browse. Your own posts never count as unread. Notifications stay in the desktop app.
+
+Comments are independent of map revisions, rewards and undo. The page owner can delete any comment. Authors can delete their own while they have permission to comment. Removing a quest leaves its discussion in the page timeline under **Removed quest**. Deleting a page or account removes its associated comments. Servers predating V10 hide discussion controls.
+
+### Collaborative undo and redo
+
+In **Edit map**, use the arrows next to the tools or press Ctrl+Z / Cmd+Z to undo a saved change from this window. Redo with Ctrl+Y or Ctrl+Shift+Z on Windows, or Cmd+Shift+Z on macOS. Save a pending draft first. Undo targets your own saved edits and progress actions. A claim is final. An overlapping change can block undo. Closing the window clears its history.
+
+The desktop posts a unique operation ID with each change to `/api/v1/me/pages/{id}/operations`. An identical retry returns the current page without applying the change twice. Each page retains inverse data for the latest 100 revisions. The `/changes?after={revision}` endpoint returns ordered changes and a personalized snapshot when the version changes. The snapshot covers missing history and writes from older clients. When a server lacks collaboration support, the desktop uses the previous save API and hides shared undo and redo.
 
 ### Cooperative progress
 
@@ -107,7 +122,7 @@ Sign in and choose **Share** under **Account → Cloud pages**, or hover over a 
 - **Open a link** by signing in on the same server and pasting it into **Account → Cloud pages → Open link**. Existing `/share.html#…` links can still be pasted here. New `questbook://` links are for copying into the app. Opening a link does not grant permanent membership.
 
 
-Links can be forwarded. Removing a member leaves any share link active, so revoke or replace it too if that person has the URL. Transferring ownership cancels pending invitations and links. Previously downloaded copies remain available. Comments are planned for a later phase. See [sharing checks](docs/development.md#test-page-permissions).
+Links can be forwarded. Removing a member leaves any share link active, so revoke or replace it too if that person has the URL. Transferring ownership cancels pending invitations and links. Previously downloaded copies remain available. See [sharing checks](docs/development.md#test-page-permissions).
 
 In the detail panel, **Previous quest** and **Next quest** appear when there is exactly one connection in that direction. You can preview locked quests without completing anything. Choose ambiguous paths on the map.
 

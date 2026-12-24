@@ -78,7 +78,7 @@ Open **Account → Sign in → Continue in browser**. Choose **Register** for a 
 
 Start Docker Desktop and run `.\mvnw.cmd -pl backend -am -Pintegration verify` from the repository root. The tests use disposable PostgreSQL databases and test accounts. They cover existing private pages, each role, stale saves, revocation, personal preferences and competing ownership transfers.
 
-For a manual check, use a backend with migration V8 and two test accounts.
+For a manual check, use a backend with migration V10 and two test accounts. The collaborative undo check also needs a third editor.
 
 1. Upload a page as the owner. Choose **Share**, invite the second email twice as Viewer and refresh **Account → Cloud pages** on the second device. Expect one invitation. Decline it, resend it and accept. Verify that the page opens read-only.
 2. Change the role to Editor and click **Apply**. Reopen the page as the member and edit a quest. Remove the member before saving. The save should fail and the page should disappear on refresh.
@@ -86,11 +86,30 @@ For a manual check, use a backend with migration V8 and two test accounts.
 4. In two signed-in sessions with editor access, complete different tasks on one quest. The final contributor should see **Completed by You** and a light blue marker. Check that the other session sees the completer's display name, a green marker and no claim controls. Claim one reward and verify that both sessions are blocked from undoing completion.
 5. Check **Activity**, the recipient's cloud XP and the second session's unchanged XP. Repeat with a quest without rewards and confirm that both markers are green.
 
+### Test collaborative editing
+
+1. Open the same page as an owner and two editors. Move a quest as the owner and save. After refreshing, have the second person add another quest and save. Have the third person complete the moved quest.
+2. Wait for the owner to see both updates. In **Edit map**, undo the move. Verify that the new quest and completion remain, then redo the move. Have the third person claim a reward and confirm the completion stays locked.
+3. Start two drafts from the same revision. Move the same quest to different positions. Save one draft. The second editor should see a conflict and retain the unsaved position. Select **Discard draft and reload** and confirm. Repeat with different quests and verify that both moves survive after saving.
+4. Revoke an editor link. Verify that the next poll or save denies access even when retrying a previously successful operation.
+
+### Test comments and notifications
+
+1. Invite an account as Commenter. Post on the page and on a quest. Confirm that the page revision and quest progress remain unchanged.
+2. Open the page as the owner. Expect two unread comments. In the quest discussion, choose **Mark shown as read**. The page should have one unread comment left.
+3. Confirm the owner can moderate a post, a commenter cannot delete the owner's post, and a viewer can read but cannot post. Revoke the commenter's membership and verify access is denied. Repeat through a Commenter link and revoke the link.
+
 For API checks, get the page ID and revision from `GET /api/v1/me/pages`. The following routes are relative to `/api/v1/me/pages/{pageId}` and require the acting account's bearer session. Keep sessions and link tokens private.
 
 | Request | Body or behavior |
 |---|---|
 | `GET /members` | Owner reads the roster and roles. |
+| `GET /changes?after=3` | Read ordered operation metadata and the current personalized snapshot. A reset flag marks gaps. An unchanged version header returns 204. |
+| `POST /operations` | Send a fresh UUID in `id`, the current `expectedRevision` and exactly one of `page`, `progress` or `inverseOf`. Progress includes its matching revision. Undo references your own operation ID and redo references its inverse. |
+| `GET /comments` | The 30 newest comments. Use `quest` for a single quest and `before` with the last ordinal for the next batch. |
+| `POST /comments` | Send a UUID in `id`, plain `text` and optional `questId`. Use the same ID for a retry. |
+| `POST /comments/read` | Send `ids` for up to 30 displayed comments. Only the current account's read receipts change. |
+| `DELETE /comments/{id}` | Remove a comment as its author with posting rights, or as page owner. |
 | `GET /sharing` | Owner sees the revision, roster, pending invitations and active link metadata. |
 | `POST /invitations` | Owner invites with `{"email":"reader@example.org","role":"VIEWER"}`. A page can have up to 100 pending invitations. |
 | `DELETE /invitations/{inviteId}` | Cancel a pending invitation. |
@@ -106,7 +125,7 @@ Replace sample revisions with the current value. Refresh **Account → Cloud pag
 
 Recipients use `GET /api/v1/me/invitations`, `POST /api/v1/me/invitations/{inviteId}/accept` and `DELETE /api/v1/me/invitations/{inviteId}` to list, accept or decline. Use `questbook://<server>/page#<token>` in the desktop app. Legacy `/share.html#<token>` URLs are accepted as pasted text. Both formats require a signed-in session. The client sends the token in `X-Page-Link` on `POST /api/v1/shared` and on authenticated page updates. A link never grants permission to manage access.
 
-Progress actions use `POST /api/v1/me/pages/{pageId}/progress` with an authenticated session. For link access, include `X-Page-Link`. A request such as `{"expectedRevision":4,"questId":"<UUID>","action":"CHECK","targetId":"<task UUID>"}` records one change. Use `CHECK` and `UNCHECK` with a task ID, `CLAIM` with a reward ID, or `COMPLETE`, `REOPEN` and `CLAIM_ALL` without a target. Refresh after a 409. The API derives the actor and amount from the session and stored quest. Page reads accept `X-QuestBook-Version` in the form `revision:xp:role` and return 204 for an unchanged page after checking access.
+Progress actions use `POST /api/v1/me/pages/{pageId}/progress` with an authenticated session. For link access, include `X-Page-Link`. A request such as `{"expectedRevision":4,"questId":"<UUID>","action":"CHECK","targetId":"<task UUID>"}` records one change. Use `CHECK` and `UNCHECK` with a task ID, `CLAIM` with a reward ID, or `COMPLETE`, `REOPEN` and `CLAIM_ALL` without a target. Refresh after a 409. The API derives the actor and amount from the session and stored quest. Page reads accept `X-QuestBook-Version` in the form `revision:xp:role:unreadComments` (older clients can omit the last field) and return 204 for an unchanged page after checking access.
 
 ## Test the staging image locally
 

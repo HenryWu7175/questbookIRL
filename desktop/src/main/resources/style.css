@@ -639,3 +639,17 @@
     -fx-border-color: -hex-accent-primary;
     -fx-border-width: 3;
 }
+
+/* Highlight unread discussions against the parchment background. */
+.comment-badge {
+    -fx-background-color: #593e22;
+    -fx-background-radius: 12;
+    -fx-padding: 4 10;
+    -fx-text-fill: #fff3d7;
+    -fx-font-size: 13;
+    -fx-font-weight: bold;
+}
+.comment-body {
+    -fx-text-fill: #40352b;
+    -fx-font-size: 15;
+}

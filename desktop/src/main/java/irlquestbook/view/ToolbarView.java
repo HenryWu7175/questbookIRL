@@ -68,7 +68,7 @@ public class ToolbarView extends HBox {
                         });
     }
 
-    private Button historyButton(String label, String shortcut, Ikon icon, Runnable action) {
+    static Button historyButton(String label, String shortcut, Ikon icon, Runnable action) {
         FontIcon graphic = new FontIcon(icon);
         graphic.setIconSize(22);
         Button button = new Button("", graphic);

@@ -79,7 +79,7 @@ VALUES(?,?,7,jsonb_build_object('id',?::uuid,'name',?::text,'quests','[]'::jsonb
                     page,
                     subject);
         }
-        assertEquals(3, schema.target("latest").load().migrate().migrationsExecuted);
+        assertEquals(5, schema.target("latest").load().migrate().migrationsExecuted);
         assertEquals(
                 List.of("first", "second"),
                 db.queryForList(
@@ -115,7 +115,7 @@ WHERE page_id=? AND account_id=owner_id AND role='OWNER' AND revision=7 AND NOT 
                         .schemas("legacy")
                         .defaultSchema("legacy")
                         .load();
-        assertEquals(7, upgrade.migrate().migrationsExecuted);
+        assertEquals(9, upgrade.migrate().migrationsExecuted);
         assertEquals(0, upgrade.migrate().migrationsExecuted);
         assertEquals(
                 "Old quest",

@@ -67,6 +67,7 @@ final class ShareDialog extends Dialog<Void> {
                                                 doc.quests().size(),
                                                 saved.role(),
                                                 false,
+                                                0,
                                                 0);
                                 new ShareDialog(owner, summary, pages).show();
                             },
@@ -245,7 +246,7 @@ final class ShareDialog extends Dialog<Void> {
         Label hint =
                 new Label(
                         "Sign in to QuestBook and paste the link in Cloud pages → Open link."
-                            + " Replacing it disables the old link.");
+                                + " Replacing it disables the old link.");
         hint.setWrapText(true);
         Button create =
                 action(

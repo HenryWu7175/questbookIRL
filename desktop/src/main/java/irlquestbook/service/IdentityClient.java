@@ -3,6 +3,7 @@ package irlquestbook.service;
 import com.google.gson.*;
 
 import irlquestbook.shared.CloudPage.*;
+import irlquestbook.shared.Discussion;
 import irlquestbook.shared.Profile;
 import irlquestbook.shared.Sharing.*;
 
@@ -54,7 +55,14 @@ class IdentityClient {
         if (previous != null && previous.progress() != null)
             request.header(
                     "X-QuestBook-Version",
-                    previous.revision() + ":" + previous.progress().xp() + ":" + previous.role());
+                    previous.revision()
+                            + ":"
+                            + previous.progress().xp()
+                            + ":"
+                            + previous.role()
+                            + (previous.progress().unreadComments() == null
+                                    ? ""
+                                    : ":" + previous.progress().unreadComments()));
         if (link != null) request.header("X-Page-Link", linkToken(link));
         if (token != null) request.header("Authorization", "Bearer " + token);
         if (body != null) request.header("Content-Type", "application/json");
@@ -94,6 +102,57 @@ class IdentityClient {
         if (!url.startsWith(prefix) || !url.substring(prefix.length()).matches("[A-Za-z0-9_-]{43}"))
             throw new PageUnavailable();
         return url.substring(prefix.length());
+    }
+
+    /** Transport failures can happen after commit. Reuse the same receipt ID exactly once. */
+    Snapshot operate(UUID page, Operation operation, String link) throws Exception {
+        String path = "me/pages/" + page + "/operations";
+        try {
+            return gson.fromJson(send(path, "POST", operation, link), Snapshot.class);
+        } catch (Expired | PageUnavailable | PageConflict | InvalidPage rejected) {
+            throw rejected;
+        } catch (IOException uncertain) {
+            return gson.fromJson(send(path, "POST", operation, link), Snapshot.class);
+        }
+    }
+
+    Changes changes(Snapshot previous, String link) throws Exception {
+        if (!previous.collaboration()) return new Changes(poll(previous, link), List.of(), false);
+        String body =
+                send(
+                        "me/pages/"
+                                + previous.page().id()
+                                + "/changes?after="
+                                + previous.revision(),
+                        "GET",
+                        null,
+                        link,
+                        previous);
+        return body.isEmpty()
+                ? new Changes(previous, List.of(), false)
+                : gson.fromJson(body, Changes.class);
+    }
+
+    Discussion.Batch comments(UUID page, UUID quest, long before, String link) throws Exception {
+        var path =
+                "me/pages/"
+                        + page
+                        + "/comments?before="
+                        + before
+                        + (quest == null ? "" : "&quest=" + quest);
+        return gson.fromJson(send(path, "GET", null, link), Discussion.Batch.class);
+    }
+
+    void postComment(UUID page, Discussion.Post post, String link) throws Exception {
+        send("me/pages/" + page + "/comments", "POST", post, link);
+    }
+
+    void deleteComment(UUID page, UUID comment, String link) throws Exception {
+        send("me/pages/" + page + "/comments/" + comment, "DELETE", null, link);
+    }
+
+    void markRead(UUID page, Discussion.Seen seen, String link) throws Exception {
+        send("me/pages/" + page + "/comments/read", "POST", seen, link);
     }
 
     Snapshot progress(UUID id, Command command, String url) throws Exception {
